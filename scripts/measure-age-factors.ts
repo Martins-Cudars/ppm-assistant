@@ -13,8 +13,10 @@
  * match what the Player Report shows. Build and run it like the checks in
  * test/README.md (an SSR bundle via a throwaway vite config, input this file):
  *
- *   BACKUP=path/to/ppm-assistant-backup.json ERA_START=2025-11-10 node check.mjs
+ *   BACKUP=path/to/ppm-assistant-backup.json [ERA_START=2025-11-10] node check.mjs
  *
+ * ERA_START defaults per sport (SPORTS: hockey 2025-11-10, the last facility
+ * upgrade; soccer and basketball all history); set it to override.
  * Optional: SPORT=hockey|soccer|basketball (default hockey); TEAM=<team id> picks the
  * cache (default: the sport's one with the most history); WINDOW_DAYS
  * overrides the window (default PACE_WINDOW_DAYS). Factors are relative to
@@ -42,6 +44,11 @@ type SportBinding = {
   daysPerSeason: number;
   /** The band the factors are relative to (its fromAge): it reads 1.00 by definition. */
   referenceFromAge: number;
+  /**
+   * The first day measured unless ERA_START says otherwise: after the last facility
+   * change, so all windows train under today's facilities ("" = all history).
+   */
+  eraStart: string;
   /** The pace the skill projection divides by the factor: hockey/soccer basePace, basketball's pace. */
   skillPace: (window: SkillHistoryEntry[], exactAgeNow: number) => Measured;
   orPace: (window: SkillHistoryEntry[], exactAgeNow: number) => Measured;
@@ -51,7 +58,8 @@ type SportBinding = {
 const growthBinding = (
   m: typeof hockey | typeof soccer,
   daysPerSeason: number,
-  referenceFromAge: number
+  referenceFromAge: number,
+  eraStart: string
 ): SportBinding => ({
   AGE_PACE_FACTORS: m.AGE_PACE_FACTORS,
   OR_AGE_PACE_FACTORS: m.OR_AGE_PACE_FACTORS,
@@ -59,6 +67,7 @@ const growthBinding = (
   PACE_WINDOW_DAYS: m.PACE_WINDOW_DAYS,
   daysPerSeason,
   referenceFromAge,
+  eraStart,
   skillPace: (window, age) => {
     const last = window[window.length - 1];
     if (!last.skills) return null;
@@ -71,9 +80,11 @@ const growthBinding = (
   },
 });
 const SPORTS: Record<string, () => SportBinding> = {
-  hockey: () => growthBinding(hockey, hockey.hockeyGrowthConfig.daysPerSeason, 0),
-  // 17+: the junior correction is measured against it (JUNIOR_RATE_FACTORS).
-  soccer: () => growthBinding(soccer, soccer.soccerGrowthConfig.daysPerSeason, 17),
+  // From the season start of the 2025-11-10 facility upgrade (docs/skill-history.md).
+  hockey: () => growthBinding(hockey, hockey.hockeyGrowthConfig.daysPerSeason, 0, "2025-11-10"),
+  // 17+: the junior correction is measured against it (JUNIOR_RATE_FACTORS). All
+  // history: no facility change is known.
+  soccer: () => growthBinding(soccer, soccer.soccerGrowthConfig.daysPerSeason, 17, ""),
   basketball: () => ({
     AGE_PACE_FACTORS: basketball.AGE_PACE_FACTORS,
     OR_AGE_PACE_FACTORS: basketball.OR_AGE_PACE_FACTORS,
@@ -81,6 +92,8 @@ const SPORTS: Record<string, () => SportBinding> = {
     PACE_WINDOW_DAYS: basketball.PACE_WINDOW_DAYS,
     daysPerSeason: 70,
     referenceFromAge: 0,
+    // All history: no facility change is known.
+    eraStart: "",
     skillPace: (window, age) => {
       if (!window[window.length - 1].skills) return null;
       const pace = basketball.measureBasketballPace(window as any, age);
@@ -95,16 +108,24 @@ const SPORTS: Record<string, () => SportBinding> = {
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
 const sport = process.env.SPORT && SPORTS[process.env.SPORT] ? process.env.SPORT : "hockey";
-const { AGE_PACE_FACTORS, OR_AGE_PACE_FACTORS, PACE_MIN_SPAN_DAYS, PACE_WINDOW_DAYS, daysPerSeason, referenceFromAge, skillPace, orPace } =
-  SPORTS[sport]();
+const {
+  AGE_PACE_FACTORS,
+  OR_AGE_PACE_FACTORS,
+  PACE_MIN_SPAN_DAYS,
+  PACE_WINDOW_DAYS,
+  daysPerSeason,
+  referenceFromAge,
+  eraStart: sportEraStart,
+  skillPace,
+  orPace,
+} = SPORTS[sport]();
 const metric = process.env.METRIC === "or" ? "or" : "skill";
 // The bands are the same; "(current)" shows the factors of the metric measured.
 const currentFactors = metric === "or" ? OR_AGE_PACE_FACTORS : AGE_PACE_FACTORS;
 
 const backup = JSON.parse(fs.readFileSync(process.env.BACKUP!, "utf8")) as BackupFile;
-// Hockey's default: the season start of the last facility upgrade (docs/skill-history.md).
-// Soccer and basketball are measured on all history: pass ERA_START=2000-01-01.
-const eraStart = process.env.ERA_START ?? "2025-11-10";
+// The sport's own default (SPORTS), unless ERA_START overrides it.
+const eraStart = process.env.ERA_START ?? sportEraStart;
 const windowDays = Number(process.env.WINDOW_DAYS ?? PACE_WINDOW_DAYS);
 
 // Ages come from the cache as of the export, and historyEntryAge() measures
@@ -193,7 +214,7 @@ if (!reference) throw new Error("No windows in the reference band - try an earli
 const referencePace = median(reference.values);
 
 console.log(
-  `${sport} (${metric === "or" ? "OR pace" : "base pace"}): team ${cache.teamId}, since ${eraStart}, ${windowDays}-day windows. ` +
+  `${sport} (${metric === "or" ? "OR pace" : "base pace"}): team ${cache.teamId}, since ${eraStart || "the start"}, ${windowDays}-day windows. ` +
     `Reference pace ${Math.round(referencePace * 100)}%.\n`
 );
 console.log("from age  players  windows  median   factor  (current)");

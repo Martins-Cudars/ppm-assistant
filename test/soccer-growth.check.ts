@@ -19,7 +19,6 @@ import {
   OR_SMOOTHED_SEASON_GAINS,
   agePaceFactor,
   curveGainBetween,
-  juniorRates,
   uncorrectedSeasonGain,
   expectedSeasonGain,
   measureGrowthPace,
@@ -29,7 +28,7 @@ import {
   projectionPoints,
 } from "@/sports/soccer/growthPace";
 import { relativeSkillReference } from "@/sports/soccer/relativeSkillReference";
-import { smoothedSeasonGains } from "@/base/relativeSkillFit";
+import { juniorRates, smoothedSeasonGains } from "@/base/relativeSkillFit";
 import { SoccerSkills } from "@/sports/soccer/classes/SoccerPlayer";
 import { SkillHistoryEntry } from "@/types/SkillHistory";
 import { DEFAULT_CAMP_LIMITS } from "@/base/gainCleaning";

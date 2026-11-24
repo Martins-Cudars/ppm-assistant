@@ -17,7 +17,7 @@
 
 import { positionSettings } from "@/sports/hockey/settings";
 import { relativeOrReference, relativeSkillReference } from "@/sports/hockey/relativeSkillReference";
-import { juniorRates, smoothedOrSeasonGains, smoothedSeasonGains } from "@/base/relativeSkillFit";
+import { smoothedOrSeasonGains, smoothedSeasonGains } from "@/base/relativeSkillFit";
 import { createOrGrowthModel } from "@/base/orGrowth";
 import { hockeyPlayerProfile } from "@/sports/hockey/playerProfile";
 import { HockeySkills } from "@/sports/hockey/classes/HockeyPlayer";
@@ -204,30 +204,16 @@ export const SMOOTHED_SEASON_GAINS = smoothedSeasonGains(relativeSkillReference)
  */
 export const JUNIOR_RATE_FACTORS: Readonly<Record<number, number>> = { 15: 1.15 };
 
-/**
- * The 100% rate's shape without the junior correction, per whole age, null
- * where it isn't positive or from the projection age limit on. The correction
- * belongs to the own squad's Pace and projections only; the report's League /
- * Elite group curves take their gaps' shape from this (useCompareWith
- * rateShape), as soccer's do.
- */
-export function uncorrectedSeasonGain(age: number): number | null {
-  if (!Number.isFinite(age) || age >= PROJECTION_MAX_AGE) return null;
-  const gain = SMOOTHED_SEASON_GAINS[Math.floor(age)];
-  return gain !== undefined && gain > 0 ? gain : null;
-}
-
 export const hockeyGrowthConfig: GrowthConfig<HockeySkills> = {
   skillNames: ["goalie", "defence", "offence", "shooting", "passing", "technical", "aggression"],
   positionSettings,
   bonusCapRatio: hockeyPlayerProfile.bonusCapRatio ?? 1,
   daysPerSeason: hockeyPlayerProfile.daysPerSeason,
   growthTable: relativeSkillReference,
-  // The 100% growth rate: the smoothed gains, with the junior correction at 15.
-  referenceSlopeOverrides: {
-    ...SMOOTHED_SEASON_GAINS,
-    ...juniorRates(SMOOTHED_SEASON_GAINS, JUNIOR_RATE_FACTORS),
-  },
+  // The 100% growth rate: the smoothed gains, raised at 15 (JUNIOR_RATE_FACTORS).
+  // The report's League / Elite group curves read uncorrectedSeasonGain.
+  referenceSlopeOverrides: SMOOTHED_SEASON_GAINS,
+  juniorRateFactors: JUNIOR_RATE_FACTORS,
   agePaceFactors: AGE_PACE_FACTORS,
   pace: {
     windowDays: PACE_WINDOW_DAYS,
@@ -250,6 +236,7 @@ const model = createGrowthModel(hockeyGrowthConfig);
 export const {
   agePaceFactor,
   expectedSeasonGain,
+  uncorrectedSeasonGain,
   curveGainBetween,
   adjustedCurveGainBetween,
   measureGrowthPace,
@@ -306,9 +293,7 @@ export const OR_AGE_PACE_FACTORS: readonly { fromAge: number; factor: number }[]
 export const { measureOrPace, projectOr, orProjectionPoints, orExpectedSeasonGain, orAgePaceFactor } =
   createOrGrowthModel(hockeyGrowthConfig, {
     line: relativeOrReference,
-    slopes: {
-      ...OR_SMOOTHED_SEASON_GAINS,
-      ...juniorRates(OR_SMOOTHED_SEASON_GAINS, OR_JUNIOR_RATE_FACTORS),
-    },
+    slopes: OR_SMOOTHED_SEASON_GAINS,
+    juniorRateFactors: OR_JUNIOR_RATE_FACTORS,
     agePaceFactors: OR_AGE_PACE_FACTORS,
   });

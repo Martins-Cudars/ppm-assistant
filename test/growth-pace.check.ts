@@ -91,8 +91,9 @@ const {
 } = createGrowthModel({
   ...hockeyGrowthConfig,
   growthTable: FIXTURE_TABLE,
-  // The fixture's own slope, as before smoothing.
+  // The fixture's own slope, as before smoothing, and no junior correction.
   referenceSlopeOverrides: undefined,
+  juniorRateFactors: undefined,
   agePaceFactors: [
     { fromAge: 0, factor: 1.0 },
     { fromAge: 22, factor: 0.95 },
@@ -690,6 +691,18 @@ check("hockey: a 15-year-old's Pace and projection use the corrected rate", () =
   // Projection: half of 15's corrected year, then 16 at its own rate (factor 1, no camps).
   near(hockeyAdjustedCurveGainBetween(15.5, 17), smoothed[15] * 1.15 * 0.5 + smoothed[16], "15.5 -> 17");
   near(hockeyAdjustedCurveGainBetween(16.5, 17), smoothed[16] * 0.5, "16.5 -> 17 unchanged");
+});
+
+check("juniorRateFactors: one place, the rate times the factor for the whole year, the rest untouched", () => {
+  const base = { ...hockeyGrowthConfig, growthTable: FIXTURE_TABLE, referenceSlopeOverrides: undefined };
+  const plain = createGrowthModel({ ...base, juniorRateFactors: undefined });
+  const raised = createGrowthModel({ ...base, juniorRateFactors: { 15: 2, 14: 3 } });
+  eq(raised.expectedSeasonGain(15.2), 240, "15: the fixture's 120 x 2");
+  eq(raised.expectedSeasonGain(15.99), 240, "the whole year");
+  eq(raised.uncorrectedSeasonGain(15.5), 120, "uncorrected: the table's own slope");
+  eq(raised.expectedSeasonGain(16.5), plain.expectedSeasonGain(16.5), "16 untouched");
+  eq(raised.expectedSeasonGain(14.5), null, "an age without a rate stays null, not NaN");
+  near(raised.curveGainBetween(15.5, 17), 240 * 0.5 + 106, "the projections read it");
 });
 
 console.log(failures === 0 ? "\nALL PASS" : `\n${failures} FAILURE(S)`);

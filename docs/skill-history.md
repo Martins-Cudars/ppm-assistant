@@ -353,15 +353,19 @@ so the model leaves it inside the measured rate.
 >   @32 of a player now 25+, the Octave backtest below, a backtest cutoff before
 >   2025-11-10) mixes facility levels. Pace itself only reads the last 56 days.
 > - **`ERA_START` moved to 2025-11-10**, the upgrade's season start, from 2025-12-01
->   (mid-season). It is `scripts/measure-age-factors.ts`'s default now; soccer and
->   basketball are measured on all history (`ERA_START=2000-01-01`) and didn't change. More
+>   (mid-season). `scripts/measure-age-factors.ts` sets the default per sport: hockey
+>   2025-11-10, soccer and basketball all history (no facility change known), and their
+>   factors didn't change; `ERA_START` still overrides it. More
 >   windows count (22-24: 11 → 15 players). Hockey's factors, with the junior rate below:
 >   skill **1.00 / 0.99 / 1.06 / 0.93** (was 0.98 / 1.02 / 0.94), OR **1.00 / 0.99 / 1.03 /
 >   0.76** (was 0.96 / 0.96 / 0.79); 27 / 15 / 13 / 6 players. On all history, mixing
 >   facility levels, they read 0.94 / 1.03 / 0.85 and 0.93 / 0.96 / 0.71. 28+ rests on 6
 >   players.
 > - **The junior rate at 15** (`JUNIOR_RATE_FACTORS` 1.15, `OR_JUNIOR_RATE_FACTORS` 1.05 in
->   `src/sports/hockey/growthPace.ts`, soccer's pattern). The smoothed rate is 90 a season
+>   `src/sports/hockey/growthPace.ts`). One field, `GrowthConfig.juniorRateFactors` (and
+>   the OR model's own, `OrModelOptions.juniorRateFactors`), applied inside
+>   `createGrowthModel()` for both sports since 2026-11-24; the model's
+>   `uncorrectedSeasonGain()` reads the rate without it. The smoothed rate is 90 a season
 >   at 15 and 103 / 107 / 103 at 16 / 17 / 18; the OR line 205 against 214 / 218. This
 >   team's players don't speed up: a player's own OR rate at 16 is 0.99× his rate at 15
 >   (median, sd 0.06). So a 15-year-old's Pace read ~15% high, and every projection from a
@@ -374,8 +378,11 @@ so the model leaves it inside the measured rate.
 >   - **How it's applied:** the factor replaces the whole year's rate at 15, a step at the
 >     season start like every other year's rate, not interpolated. Pace, the profile
 >     chart's projections (skill and OR), the Report's @25 / @32 and Potential all read
->     it. 16 and up are unchanged. The League / Elite group curves keep the line's own
->     shape (`uncorrectedSeasonGain`), as soccer's do.
+>     it, and the Pace tooltip names it ("the top-5% line's rate x 1.15, raised for
+>     15-year-olds"), as do the report's captions. 16 and up are unchanged. The League /
+>     Elite group curves keep the line's own shape (`uncorrectedSeasonGain`), as soccer's do.
+>     Moving soccer onto the same field left all 143 cached hockey and soccer players'
+>     Pace, OR pace, @25 / @32 and chart projections identical on the 2026-11-24 export.
 >   - **Backtest** (`scripts/backtest.ts`, two players, 59 predictions): the Report's OR
 >     from age-15 windows went from 4.55% mean |error| (+4.2% bias) to **1.25%**
 >     (-0.7%), the chart's from 1.54% to 1.20%; from 16+ windows unchanged (0.76% /
@@ -517,7 +524,7 @@ At 18 it overshoots by +17%. That window is his last two months at the elite tea
 the facility effect, not the model. At 22 the error went from −7% to −3%, once the 17 injury
 days in that window were skipped.
 
-To replay the model for any hockey player, run `scripts/backtest.ts <backup.json> "<player name>" ... [--step 0.5] [--json out.json]` (built like the checks; see its header): it prints predicted vs actual OR and rating from each cutoff age.
+To replay the model for any hockey player, run `scripts/backtest.ts <backup.json> "<player name>" | <player id> ... [--step 0.5] [--json out.json]` (built like the checks; see its header): it prints predicted vs actual OR and rating from each cutoff age, on the same history the extension reads (OR-only visits included), with ages from the player's own cache entry.
 
 ### Camp allowance
 

@@ -227,6 +227,14 @@ check("hockey OR: the rate at 15 is the OR line's x1.05; 16 unchanged; a 15-year
   near(hockey.projectOr(500, 15.5, pace, 17), 500 + pace.pace! * (gains[15] * 1.05 * 0.5 + gains[16]), "15.5 -> 17", 1e-6);
 });
 
+check("hockey's OR model takes the OR junior factor, never the rating line's", () => {
+  const gains = smoothedOrSeasonGains(hockeyOrLine);
+  near(hockey.orExpectedSeasonGain(15.5), gains[15] * hockey.OR_JUNIOR_RATE_FACTORS[15], "x1.05");
+  if (Math.abs(hockey.orExpectedSeasonGain(15.5)! - gains[15] * hockey.JUNIOR_RATE_FACTORS[15]) < 1e-9) {
+    throw new Error("the rating line's factor leaked into the OR model");
+  }
+});
+
 check("hockey: the chart points start at today's OR, rise, stop at 35; none without a pace or OR", () => {
   const pace = hockey.measureOrPace(orVisits([[42, 640], [0, 715]]), 17.4)!;
   const points = hockey.orProjectionPoints(715, 17.4, pace, 45);

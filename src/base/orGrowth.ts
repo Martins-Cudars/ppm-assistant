@@ -288,6 +288,12 @@ export interface OrModelOptions {
    * factors don't carry over (soccer at 15: 1.78 on the base pace, 1.35 on OR).
    */
   agePaceFactors: readonly { fromAge: number; factor: number }[];
+  /**
+   * The OR rate's junior correction (GrowthConfig.juniorRateFactors), its own
+   * values: the OR line's shape at 15-16 differs from the rating line's
+   * (hockey 15: 1.05 on OR, 1.15 on the rating line).
+   */
+  juniorRateFactors?: Readonly<Record<number, number>>;
 }
 
 /**
@@ -304,6 +310,8 @@ export function createOrGrowthModel<TSkills extends Record<string, number>>(
     ...config,
     growthTable: options.line.map((row) => ({ age: row.age, skill: row.or, exp: 0 })),
     referenceSlopeOverrides: options.slopes,
+    // Never the rating line's: the OR line has its own.
+    juniorRateFactors: options.juniorRateFactors,
     agePaceFactors: options.agePaceFactors,
   });
   return createOrModel({

@@ -34,6 +34,7 @@ import {
   dateAtAge,
   uncorrectedSeasonGain,
   entryNearestDate,
+  JUNIOR_RATE_FACTORS,
   measureGrowthPace,
   POTENTIAL_AGE,
   Potential,
@@ -273,6 +274,19 @@ const isUnbalanced = (pace: GrowthPace) =>
   Math.abs(pace.ratingMovedPerSeason - pace.basePerSeason) >
   0.25 * Math.max(Math.abs(pace.basePerSeason), 1);
 
+/**
+ * Where the 100% rate at a whole age comes from, for the Pace tooltip. At 15
+ * it is the top-5% line's rate raised by JUNIOR_RATE_FACTORS, so it isn't the
+ * line itself (soccer's referenceRateSource, for hockey).
+ */
+const referenceRateSource = (age: number) => {
+  const junior = JUNIOR_RATE_FACTORS[age];
+  if (junior !== undefined) {
+    return `the top-5% line's rate x ${junior}, raised for 15-year-olds, who train as fast as 16-year-olds here`;
+  }
+  return "the top-5% line's rate";
+};
+
 const paceTitle = (player: HockeyPlayer) => {
   const pace = paceFor(player);
   if (!pace) {
@@ -290,7 +304,8 @@ const paceTitle = (player: HockeyPlayer) => {
     `(${pace.measuredDays} days measured, ${pace.fromDate} to ${pace.toDate})`,
     pace.expectedPerSeason === null
       ? "No top-player pace to compare against at this age"
-      : `Top-player pace at ${Math.floor(pace.midAge)}: ${signed(pace.expectedPerSeason)}/season`,
+      : `100% at ${Math.floor(pace.midAge)}: ${signed(pace.expectedPerSeason)}/season - ` +
+        referenceRateSource(Math.floor(pace.midAge)),
   ];
   const skipped = [
     pace.skippedNoTrainingDays > 0 ? `${pace.skippedNoTrainingDays} no-training days` : "",
@@ -466,9 +481,9 @@ const {
   ownTeamId: () => store.teamId,
   squadReference: () => squadReference.value,
   squadChartCaption:
-    "Skill: the top-5% line - the 100% of relative skill, and what Pace and the projections measure against, as a smoothed growth rate. OR: the best any of your own players had on reaching each age.",
+    "Skill: the top-5% line - the 100% of relative skill, and what Pace and the projections measure against (as a smoothed growth rate, raised for 15-year-olds). OR: the best any of your own players had on reaching each age.",
   squadCaption:
-    "Squad: OR against the best any of your own players had at the same age. Pace: against the top-5% line's smoothed growth rate.",
+    "Squad: OR against the best any of your own players had at the same age. Pace: against the top-5% line's smoothed growth rate (raised for 15-year-olds).",
   idOf: (player) => player.id,
   exactAgeOf,
   overallOf: (player) => player.overallRating,
