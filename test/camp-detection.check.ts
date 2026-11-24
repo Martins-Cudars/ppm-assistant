@@ -1,0 +1,215 @@
+/**
+ * Assertions for camp detection (src/base/gainCleaning.ts): camps on
+ * whole-number (squad-overview) days, the game's camp limits, and the
+ * 2026-11 report it fixes. See test/README.md for how to run these.
+ *
+ * The report (todo 57): a 16.4-year-old hockey player, OR 484, read 94% OR
+ * Pace and a projection of ~1,290 at 20. His October camp fell on
+ * squad-overview days, which were never judged, so the camp stayed in the
+ * pace and the 14-day allowance was added on top. The user's own arithmetic
+ * from his November log (about 1.35 OR a day) gives ~590-620 at 17 and
+ * ~1,000-1,150 at 20. All history here is synthetic.
+ */
+
+import { CampContext, CampLimits, cleanedGains } from "@/base/gainCleaning";
+import * as hockey from "@/sports/hockey/growthPace";
+import * as basketball from "@/sports/basketball/growthModel";
+import { HockeySkills } from "@/sports/hockey/classes/HockeyPlayer";
+
+let failures = 0;
+const check = (name: string, fn: () => void) => {
+  try {
+    fn();
+    console.log("PASS", name);
+  } catch (e) {
+    failures++;
+    console.log("FAIL", name, "-", (e as Error).message);
+  }
+};
+const eq = (a: unknown, b: unknown, m = "") => {
+  if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${m} expected ${JSON.stringify(b)}, got ${JSON.stringify(a)}`);
+};
+const within = (v: number | null | undefined, lo: number, hi: number, m: string) => {
+  if (v == null || v < lo || v > hi) throw new Error(`${m}: expected ${lo}-${hi}, got ${v}`);
+};
+
+const TODAY = Date.parse("2026-11-25T12:00:00Z");
+Date.now = () => TODAY;
+const iso = (daysAgo: number) => new Date(TODAY - daysAgo * 86_400_000).toISOString().slice(0, 10);
+
+type Skill = keyof HockeySkills;
+const SKILLS: Skill[] = ["goalie", "defence", "offence", "shooting", "passing", "technical", "aggression"];
+
+/** A deterministic pseudo-random source, so "noise" is the same on every run. */
+function random(seed: number) {
+  let state = seed;
+  return () => {
+    state = (state * 1103515245 + 12345) % 2147483648;
+    return state / 2147483648;
+  };
+}
+
+interface Synthetic {
+  /** Days of history, ending today. */
+  days: number;
+  /** One trained skill a day, in this order, with its normal daily gain. */
+  rotation: [Skill, number][];
+  /** Days ago that are camp days (double gain). */
+  camp?: (daysAgo: number) => boolean;
+  /** Days ago kept as decimal training-progress days; the rest are whole-number squad-overview days. */
+  decimal?: (daysAgo: number) => boolean;
+  /** Days ago with no capture (the squad overview not opened). */
+  missing?: (daysAgo: number) => boolean;
+  /** Spread of each day's gain around normal, e.g. 0.2 for +-20%. */
+  noise?: number;
+  seed?: number;
+  final?: HockeySkills;
+}
+
+/** A synthetic history walked back from today's skills, one trained skill a day. */
+function synthetic(options: Synthetic) {
+  const next = random(options.seed ?? 1);
+  const skills = { ...(options.final ?? { goalie: 21, defence: 166, offence: 44, shooting: 44, passing: 84, technical: 42, aggression: 83 }) };
+  const rows = [];
+  for (let daysAgo = 0; daysAgo <= options.days; daysAgo++) {
+    const date = iso(daysAgo);
+    const decimal = options.decimal?.(daysAgo) ?? false;
+    if (daysAgo === 0 || daysAgo === options.days || !options.missing?.(daysAgo)) {
+      const stored = Object.fromEntries(
+        SKILLS.map((skill) => [skill, decimal ? Math.round(skills[skill] * 100) / 100 : Math.floor(skills[skill])])
+      ) as HockeySkills;
+      rows.push({ id: `p:${date}`, playerId: "p", date, skills: stored, source: decimal ? "TrainingProgress" : "PlayersList", capturedAt: "" });
+    }
+    const [skill, gain] = options.rotation[daysAgo % options.rotation.length];
+    const spread = options.noise ? 1 + options.noise * (2 * next() - 1) : 1;
+    skills[skill] -= gain * spread * (options.camp?.(daysAgo) ? 2 : 1);
+  }
+  return rows.reverse();
+}
+
+// The user's November log: one skill a day, defence 1.6-1.7, passing 1.5-1.6,
+// aggression 1.1-1.3, technical 0.82-0.87.
+const HIS_ROTATION: [Skill, number][] = [["defence", 1.65], ["passing", 1.55], ["aggression", 1.2], ["technical", 0.85]];
+const between = (from: number, to: number) => (daysAgo: number) => daysAgo >= from && daysAgo <= to;
+
+const HOCKEY: CampLimits = { maxRunDays: 7, maxCampsPerSeason: 2, maxDaysPerSeason: 14 };
+const BASKETBALL: CampLimits = { maxRunDays: 5, maxCampsPerSeason: 2, maxDaysPerSeason: 10 };
+/** A season start `daysAgo` days ago: earlier dates are season 0, from then on season 1. */
+const seasonStart = (daysAgo: number) => (date: string) => (date < iso(daysAgo) ? 0 : 1);
+const skipped = (rows: ReturnType<typeof synthetic>, context: CampContext) =>
+  cleanedGains(rows, SKILLS, 56, {}, context).skippedCampDays;
+
+// --- The reported player ------------------------------------------------------------
+
+// Decimal days to Oct 1, then whole-number days (each third day not captured),
+// with the October camp: two back-to-back camps either side of the Oct 12 season start.
+const EXACT_AGE = 16 + 45 / 112;
+const reported = synthetic({
+  days: 83,
+  rotation: HIS_ROTATION,
+  camp: between(40, 53),
+  decimal: (daysAgo) => iso(daysAgo) <= "2026-10-01",
+  missing: (daysAgo) => daysAgo % 3 === 1,
+});
+
+check("the reported player: OR pace reads his normal days, not the October camp", () => {
+  const pace = hockey.measureOrPace(reported, EXACT_AGE)!;
+  within(pace.skippedCampDays, 10, 14, "camp days skipped");
+  within(pace.pace, 0.68, 0.78, "OR pace");
+});
+
+check("the reported player: OR ~590-620 at 17 and ~1,000-1,150 at 20, as the user works it out", () => {
+  const points = hockey.orProjectionPoints(484, EXACT_AGE, hockey.measureOrPace(reported, EXACT_AGE), 21);
+  const at = (age: number) => points.find((point) => point.x === age)?.y;
+  within(at(17), 580, 625, "17");
+  within(at(20), 1000, 1150, "20");
+});
+
+check("the reported player: the Report's skill pace and @25 skip the camp too", () => {
+  const pace = hockey.measureGrowthPace(reported, EXACT_AGE, "D")!;
+  within(pace.skippedCampDays, 10, 14, "camp days skipped");
+  within(pace.pace, 0.65, 0.8, "skill pace");
+  const final = reported[reported.length - 1].skills;
+  within(hockey.projectOverallRating(final, EXACT_AGE, pace, 25), 1600, 1900, "OR @25");
+});
+
+// --- Camps on whole-number days -----------------------------------------------------
+// A whole-number stretch is judged as a whole, so its edges can be a day or two
+// off: the floors lag, and part of a camp's gain shows on the next capture.
+
+const WHOLE = { days: 56, rotation: HIS_ROTATION, missing: (daysAgo: number) => daysAgo % 4 === 2 };
+
+check("whole-number days: a 7-day camp is found and skipped", () => {
+  const rows = synthetic({ ...WHOLE, camp: between(20, 26) });
+  within(skipped(rows, { limits: HOCKEY, seasonOf: seasonStart(40) }), 6, 9, "camp days");
+});
+
+check("whole-number noise is not a camp: +-20% daily gains (his log varies ~5%), gaps, many seeds", () => {
+  for (let seed = 1; seed <= 40; seed++) {
+    const rows = synthetic({ ...WHOLE, noise: 0.2, seed, missing: (d) => (d + seed) % 3 === 0 });
+    eq(skipped(rows, { limits: HOCKEY }), 0, `seed ${seed}`);
+  }
+});
+
+check("whole-number noise is not a camp: a slow trainer's +1 ticks", () => {
+  const slow: [Skill, number][] = [["defence", 0.35], ["passing", 0.3], ["aggression", 0.25], ["technical", 0.2]];
+  for (let seed = 1; seed <= 40; seed++) {
+    const rows = synthetic({ days: 56, rotation: slow, noise: 0.3, seed, missing: (d) => (d * seed) % 5 === 1 });
+    eq(skipped(rows, { limits: HOCKEY }), 0, `seed ${seed}`);
+  }
+});
+
+check("whole-number days: no gain for a week is no training, not a slow normal rate", () => {
+  // Injured for 3 weeks, then back at his normal rate: no camp.
+  const rows = synthetic({ ...WHOLE, rotation: HIS_ROTATION.map(([skill, gain]) => [skill, gain]) as [Skill, number][] });
+  const injured = rows.map((row, i) => (i > 10 && i < 32 ? { ...row, skills: rows[10].skills } : row));
+  const shifted = injured.map((row, i) =>
+    i >= 32
+      ? { ...row, skills: Object.fromEntries(SKILLS.map((k) => [k, Math.floor(row.skills[k] - (rows[31].skills[k] - rows[10].skills[k]))])) as HockeySkills }
+      : row
+  );
+  eq(skipped(shifted, { limits: HOCKEY }), 0);
+});
+
+// --- The game's camp limits ---------------------------------------------------------
+// On decimal days at an even daily gain, so detection is exact and only the
+// limits decide.
+
+const DECIMAL = { days: 56, rotation: [["defence", 1.4]] as [Skill, number][], decimal: () => true };
+
+check("limits: a 7-day camp stands", () => {
+  eq(skipped(synthetic({ ...DECIMAL, camp: between(20, 26) }), { limits: HOCKEY, seasonOf: seasonStart(50) }), 7);
+});
+
+check("limits: an 8-day run is two camps (7 + 1) alone in its season, capped to 7 after a camp", () => {
+  const alone = synthetic({ ...DECIMAL, camp: between(20, 27) });
+  eq(skipped(alone, { limits: HOCKEY, seasonOf: seasonStart(50) }), 8, "alone");
+  const afterCamp = synthetic({ ...DECIMAL, camp: (d) => between(5, 11)(d) || between(25, 32)(d) });
+  eq(skipped(afterCamp, { limits: HOCKEY, seasonOf: seasonStart(50) }), 14, "7 + 7 of the 8");
+});
+
+check("limits: a third camp in one season is dropped, not when a season start divides them", () => {
+  const three = synthetic({ ...DECIMAL, camp: (d) => between(5, 9)(d) || between(20, 24)(d) || between(35, 39)(d) });
+  eq(skipped(three, { limits: HOCKEY, seasonOf: seasonStart(55) }), 10, "two of three");
+  eq(skipped(three, { limits: HOCKEY, seasonOf: seasonStart(15) }), 15, "split by a season start");
+});
+
+check("limits: 14 back-to-back days are two camps; 16 keep 14", () => {
+  eq(skipped(synthetic({ ...DECIMAL, camp: between(20, 33) }), { limits: HOCKEY, seasonOf: seasonStart(50) }), 14);
+  eq(skipped(synthetic({ ...DECIMAL, camp: between(20, 35) }), { limits: HOCKEY, seasonOf: seasonStart(50) }), 14);
+});
+
+check("limits, basketball (2 x 5 days): a 6-day run after a 5-day camp keeps 5; 12 days keep 10", () => {
+  const afterCamp = synthetic({ ...DECIMAL, camp: (d) => between(5, 9)(d) || between(25, 30)(d) });
+  eq(skipped(afterCamp, { limits: BASKETBALL, seasonOf: seasonStart(50) }), 10, "5 + 5 of the 6");
+  eq(skipped(synthetic({ ...DECIMAL, camp: between(20, 31) }), { limits: BASKETBALL, seasonOf: seasonStart(50) }), 10);
+  eq(
+    [basketball.CAMP_MAX_RUN_DAYS, basketball.CAMP_MAX_PER_SEASON, basketball.CAMP_MAX_DAYS_PER_SEASON],
+    [5, 2, 10],
+    "basketball's limits, and its allowance"
+  );
+  eq([hockey.CAMP_MAX_RUN_DAYS, hockey.CAMP_MAX_PER_SEASON, hockey.CAMP_MAX_DAYS_PER_SEASON], [7, 2, 14], "hockey's");
+});
+
+console.log(failures === 0 ? "\nALL PASS" : `\n${failures} FAILURE(S)`);
+if (failures > 0) process.exitCode = 1;

@@ -48,7 +48,7 @@ export interface OrGainOptions {
   skillNames: readonly string[];
   daysPerSeason: number;
   pace: { windowDays: number; minSpanDays: number; provisionalMinDays: number };
-  camps: { maxDaysPerSeason: number; lookbackDays: number };
+  camps: { maxDaysPerSeason: number; maxRunDays?: number; maxCampsPerSeason?: number; lookbackDays: number };
   cleaning?: CleaningOptions;
 }
 
@@ -71,12 +71,17 @@ export interface OrGain {
 }
 
 /** The skill pace's window and camp record, every skill's points counted. */
-function measureOnSkills(entries: readonly OrHistoryEntry[], options: OrGainOptions): OrGain | null {
+function measureOnSkills(
+  entries: readonly OrHistoryEntry[],
+  options: OrGainOptions,
+  seasonOf?: (isoDate: string) => number
+): OrGain | null {
   const measured = measureSkilledWindow(entries, options.skillNames, {
     windowDays: options.pace.windowDays,
     provisionalMinDays: options.pace.provisionalMinDays,
     camps: options.camps,
     cleaning: options.cleaning,
+    seasonOf,
   });
   if (!measured) return null;
   const { first, last, spanDays, cleaned } = measured;
@@ -156,10 +161,15 @@ function newestOrOnlyDate(entries: readonly OrHistoryEntry[]): string | null {
  * when there is a skilled window the skill pace accepts and it isn't stale
  * (OR_BASIS_AFTER_DAYS), else on the OR numbers - an unscouted player, or one
  * seen only on his profile since. A stale skilled window still counts when
- * the OR numbers can't be measured.
+ * the OR numbers can't be measured. `seasonOf` gives the game season of a date,
+ * for the camp limits (see measureSkilledWindow).
  */
-export function measureOrGain(entries: readonly OrHistoryEntry[], options: OrGainOptions): OrGain | null {
-  const onSkills = measureOnSkills(entries, options);
+export function measureOrGain(
+  entries: readonly OrHistoryEntry[],
+  options: OrGainOptions,
+  seasonOf?: (isoDate: string) => number
+): OrGain | null {
+  const onSkills = measureOnSkills(entries, options, seasonOf);
   if (!onSkills) return measureOnOr(entries, options);
   const orOnly = newestOrOnlyDate(entries);
   if (orOnly === null || daysBetween(onSkills.toDate, orOnly) <= OR_BASIS_AFTER_DAYS) return onSkills;
@@ -198,7 +208,8 @@ export function createOrModel(reference: OrReferenceRate) {
   };
 
   function measureOrPace(entries: readonly OrHistoryEntry[], currentExactAge: number): OrPace | null {
-    const gain = measureOrGain(entries, reference.gain);
+    // The player ages at each season start, so his whole age is the season.
+    const gain = measureOrGain(entries, reference.gain, (date) => Math.floor(reference.ageOn(date, currentExactAge)));
     if (!gain) return null;
     const midAge =
       (reference.ageOn(gain.fromDate, currentExactAge) + reference.ageOn(gain.toDate, currentExactAge)) / 2;

@@ -71,7 +71,12 @@ export interface GrowthConfig<TSkills extends Skills> {
     provisionalMinDays: number;
   };
   camps: {
+    /** Camp days a season at most: caps both the camps detected and the allowance. */
     maxDaysPerSeason: number;
+    /** The longest one camp can be (default 7). */
+    maxRunDays?: number;
+    /** Camps a season at most (default 2). */
+    maxCampsPerSeason?: number;
     /** What a camp day adds on top of a normal day (2x training -> 1.0). */
     dayExtra: number;
     untilAge: number;
@@ -291,6 +296,8 @@ export function createGrowthModel<TSkills extends Skills>(config: GrowthConfig<T
       provisionalMinDays: config.pace.provisionalMinDays,
       camps: config.camps,
       cleaning: config.cleaning,
+      // The player ages at each season start, so his whole age is the season.
+      seasonOf: (date) => Math.floor(historyEntryAge({ date }, currentExactAge)),
     });
     if (!measured) return null;
     const { first, last, spanDays, cleaned, campDaysPerSeason, campDaysAssumed } = measured;

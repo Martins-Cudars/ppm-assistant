@@ -80,12 +80,21 @@ export const CAMP_UNTIL_AGE = 25;
  * windows can then both fall inside, which the 10-day cap absorbs.
  */
 export const CAMP_LOOKBACK_DAYS = 84;
+/** The longest one camp can be (the user's rule: 1-5 days). */
+export const CAMP_MAX_RUN_DAYS = 5;
+/** Camps a season at most (the user's rule). */
+export const CAMP_MAX_PER_SEASON = 2;
 
 /** The pace window, its minimum and the camp record, shared by the skill and OR paces. */
 const SKILLED_WINDOW = {
   windowDays: PACE_WINDOW_DAYS,
   provisionalMinDays: PACE_PROVISIONAL_MIN_DAYS,
-  camps: { maxDaysPerSeason: CAMP_MAX_DAYS_PER_SEASON, lookbackDays: CAMP_LOOKBACK_DAYS },
+  camps: {
+    maxDaysPerSeason: CAMP_MAX_DAYS_PER_SEASON,
+    maxRunDays: CAMP_MAX_RUN_DAYS,
+    maxCampsPerSeason: CAMP_MAX_PER_SEASON,
+    lookbackDays: CAMP_LOOKBACK_DAYS,
+  },
   cleaning: CLEANING,
 };
 
@@ -224,7 +233,11 @@ export function measureBasketballPace(
   curve: ReferenceCurve = BASKETBALL_REFERENCE_CURVE,
   today: number = Date.now()
 ): BasketballPace | null {
-  const measured = measureSkilledWindow(entries, BASKETBALL_SKILLS, SKILLED_WINDOW);
+  const measured = measureSkilledWindow(entries, BASKETBALL_SKILLS, {
+    ...SKILLED_WINDOW,
+    // The player ages at each season start, so his whole age is the season.
+    seasonOf: (date) => Math.floor(entryAge(date, currentExactAge, today)),
+  });
   if (!measured) return null;
   const { usable, first, last, spanDays, cleaned, campDaysPerSeason, campDaysAssumed } = measured;
 
@@ -330,14 +343,17 @@ export const OR_SMOOTHED_SEASON_GAINS = smoothedOrSeasonGains(relativeOrReferenc
 /**
  * The OR pace's age factors, the same bands and data as AGE_PACE_FACTORS
  * (scripts/measure-age-factors.ts SPORT=basketball METRIC=or
- * ERA_START=2000-01-01; OR pace 65% at <=21): 1.00 / 0.81 / 0.47, 28+
- * carried from 25-27 (3 players measured 0.41). The OR line's rate peaks at
+ * ERA_START=2000-01-01; OR pace 65% at <=21): 1.00 / 0.80 / 0.47, 28+
+ * carried from 25-27 (3 players measured 0.41). Re-measured 2026-11-24 with
+ * camps on whole-number days skipped (src/base/gainCleaning.ts): 22-24 moved
+ * from 0.81 to 0.80; the skill factors were unchanged (28+, carried, now
+ * measures 0.59 on 3 players). The OR line's rate peaks at
  * 25-26 (145 a season against 95 at 15-21) while the squad keeps slowing, so
  * the OR factors fall further than the skill ones.
  */
 export const OR_AGE_PACE_FACTORS: readonly { fromAge: number; factor: number }[] = [
   { fromAge: 0, factor: 1.0 },
-  { fromAge: 22, factor: 0.81 },
+  { fromAge: 22, factor: 0.80 },
   { fromAge: 25, factor: 0.47 },
   { fromAge: 28, factor: 0.47 },
 ];

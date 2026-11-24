@@ -40,6 +40,10 @@ export const CAMP_MAX_DAYS_PER_SEASON = 14;
 export const CAMP_DAY_EXTRA = 1.0;
 export const CAMP_UNTIL_AGE = 22;
 export const CAMP_LOOKBACK_DAYS = 112;
+/** The longest one camp can be (the user's rule: 1-7 days). */
+export const CAMP_MAX_RUN_DAYS = 7;
+/** Camps a season at most (the user's rule). */
+export const CAMP_MAX_PER_SEASON = 2;
 
 /**
  * The squad's own decline from 24 on, as a share of its gain at 23 (from the
@@ -190,6 +194,8 @@ export const soccerGrowthConfig: GrowthConfig<SoccerSkills> = {
   },
   camps: {
     maxDaysPerSeason: CAMP_MAX_DAYS_PER_SEASON,
+    maxRunDays: CAMP_MAX_RUN_DAYS,
+    maxCampsPerSeason: CAMP_MAX_PER_SEASON,
     dayExtra: CAMP_DAY_EXTRA,
     untilAge: CAMP_UNTIL_AGE,
     lookbackDays: CAMP_LOOKBACK_DAYS,
