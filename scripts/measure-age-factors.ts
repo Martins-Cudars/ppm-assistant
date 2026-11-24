@@ -13,7 +13,7 @@
  * match what the Player Report shows. Build and run it like the checks in
  * test/README.md (an SSR bundle via a throwaway vite config, input this file):
  *
- *   BACKUP=path/to/ppm-assistant-backup.json ERA_START=2025-12-01 node check.mjs
+ *   BACKUP=path/to/ppm-assistant-backup.json ERA_START=2025-11-10 node check.mjs
  *
  * Optional: SPORT=hockey|soccer|basketball (default hockey); TEAM=<team id> picks the
  * cache (default: the sport's one with the most history); WINDOW_DAYS
@@ -102,7 +102,9 @@ const metric = process.env.METRIC === "or" ? "or" : "skill";
 const currentFactors = metric === "or" ? OR_AGE_PACE_FACTORS : AGE_PACE_FACTORS;
 
 const backup = JSON.parse(fs.readFileSync(process.env.BACKUP!, "utf8")) as BackupFile;
-const eraStart = process.env.ERA_START ?? "2025-12-01";
+// Hockey's default: the season start of the last facility upgrade (docs/skill-history.md).
+// Soccer and basketball are measured on all history: pass ERA_START=2000-01-01.
+const eraStart = process.env.ERA_START ?? "2025-11-10";
 const windowDays = Number(process.env.WINDOW_DAYS ?? PACE_WINDOW_DAYS);
 
 // Ages come from the cache as of the export, and historyEntryAge() measures

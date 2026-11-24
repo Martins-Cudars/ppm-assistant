@@ -13,7 +13,7 @@
 
 import { positionSettings } from "@/sports/soccer/settings";
 import { relativeOrReference, relativeSkillReference } from "@/sports/soccer/relativeSkillReference";
-import { smoothedOrSeasonGains, smoothedSeasonGains } from "@/base/relativeSkillFit";
+import { juniorRates, smoothedOrSeasonGains, smoothedSeasonGains } from "@/base/relativeSkillFit";
 import { createOrGrowthModel } from "@/base/orGrowth";
 import { soccerPlayerProfile } from "@/sports/soccer/playerProfile";
 import { SoccerSkills } from "@/sports/soccer/classes/SoccerPlayer";
@@ -102,22 +102,8 @@ const UNCORRECTED_SEASON_GAINS: Readonly<Record<number, number>> = {
  */
 export const JUNIOR_RATE_FACTORS: Readonly<Record<number, number>> = { 15: 1.78, 16: 1.23 };
 
-/**
- * A reference rate's gains at the junior ages, scaled by their factors. An
- * age the rate lacks (a refit line starting later) is left out rather than
- * turned into NaN, which would silently disable Pace there; the soccer-growth
- * check fails if the current line lacks one.
- */
-export const juniorRates = (
-  gains: Readonly<Record<number, number>>,
-  factors: Readonly<Record<number, number>>
-): Record<number, number> =>
-  Object.fromEntries(
-    Object.entries(factors).flatMap(([age, factor]) => {
-      const gain = gains[Number(age)];
-      return Number.isFinite(gain) ? [[age, gain * factor]] : [];
-    })
-  );
+/** The junior ages' rates scaled by their factors: shared with hockey (src/base/relativeSkillFit.ts). */
+export { juniorRates };
 
 /**
  * The 100% rate's shape without the junior correction: the line's smoothed

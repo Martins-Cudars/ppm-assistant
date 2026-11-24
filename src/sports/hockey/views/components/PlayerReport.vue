@@ -32,7 +32,7 @@ import {
   PACE_WINDOW_DAYS,
   bestPositionRating,
   dateAtAge,
-  expectedSeasonGain,
+  uncorrectedSeasonGain,
   entryNearestDate,
   measureGrowthPace,
   POTENTIAL_AGE,
@@ -485,7 +485,8 @@ const {
       return or !== null ? [{ date: entry.date, or }] : [];
     }),
   ageOnDate: (player, date) => historyEntryAge({ date } as SkillHistoryEntry, exactAgeOf(player)),
-  rateShape: (age) => expectedSeasonGain(age) ?? 0,
+  // The line's own shape, without the junior correction (see uncorrectedSeasonGain).
+  rateShape: (age) => uncorrectedSeasonGain(age) ?? 0,
 });
 
 // The chart's side list groups players by best position, goalies first.

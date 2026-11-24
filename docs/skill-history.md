@@ -339,6 +339,53 @@ so the model leaves it inside the measured rate.
 
 ### Pace slows with age: `AGE_PACE_FACTORS`
 
+> **Hockey: the facility upgrade of 2025-11-10, and a junior rate at 15 (2026-11-24, the
+> user's decision; 2026-11-24 export).**
+> - **The upgrade.** The team's training facilities improved about three seasons ago. On
+>   the export, each own player's camp-free OR pace (age factor divided out), compared with
+>   his own pace half a season earlier, rose from the season start of **2025-11-10**: about
+>   **+6% pooled** by Apr 2026, **+9% for 19-21** and **+14% for 22+** (+7.8% at the
+>   season start itself, 12 players), then flat. Under 19 the rise doesn't show against
+>   juniors' own pace drift with age. It is a ramp over Nov 2025 - Apr 2026, not a one-day
+>   step.
+> - **Caveat (the user's):** a player's own history from before the upgrade understates
+>   today's training. Anything that reads a player's own past across it (a Recorded @25 or
+>   @32 of a player now 25+, the Octave backtest below, a backtest cutoff before
+>   2025-11-10) mixes facility levels. Pace itself only reads the last 56 days.
+> - **`ERA_START` moved to 2025-11-10**, the upgrade's season start, from 2025-12-01
+>   (mid-season). It is `scripts/measure-age-factors.ts`'s default now; soccer and
+>   basketball are measured on all history (`ERA_START=2000-01-01`) and didn't change. More
+>   windows count (22-24: 11 → 15 players). Hockey's factors, with the junior rate below:
+>   skill **1.00 / 0.99 / 1.06 / 0.93** (was 0.98 / 1.02 / 0.94), OR **1.00 / 0.99 / 1.03 /
+>   0.76** (was 0.96 / 0.96 / 0.79); 27 / 15 / 13 / 6 players. On all history, mixing
+>   facility levels, they read 0.94 / 1.03 / 0.85 and 0.93 / 0.96 / 0.71. 28+ rests on 6
+>   players.
+> - **The junior rate at 15** (`JUNIOR_RATE_FACTORS` 1.15, `OR_JUNIOR_RATE_FACTORS` 1.05 in
+>   `src/sports/hockey/growthPace.ts`, soccer's pattern). The smoothed rate is 90 a season
+>   at 15 and 103 / 107 / 103 at 16 / 17 / 18; the OR line 205 against 214 / 218. This
+>   team's players don't speed up: a player's own OR rate at 16 is 0.99× his rate at 15
+>   (median, sd 0.06). So a 15-year-old's Pace read ~15% high, and every projection from a
+>   window at 15 carried it.
+>   - **Evidence:** the factor that puts each player's pace at 15 on his pace at 16, all
+>     skill points counted: median **1.155** (mean 1.17, sd 0.074), above 1 for 33 / 33 own
+>     players with decimal history at 15 and 16 (one left out, not trained at 15); OR line
+>     median **1.057**, above 1 for 27 / 33. It doesn't depend on the facilities: **1.149**
+>     before the upgrade (25 players), **1.156** after (5).
+>   - **How it's applied:** the factor replaces the whole year's rate at 15, a step at the
+>     season start like every other year's rate, not interpolated. Pace, the profile
+>     chart's projections (skill and OR), the Report's @25 / @32 and Potential all read
+>     it. 16 and up are unchanged. The League / Elite group curves keep the line's own
+>     shape (`uncorrectedSeasonGain`), as soccer's do.
+>   - **Backtest** (`scripts/backtest.ts`, two players, 59 predictions): the Report's OR
+>     from age-15 windows went from 4.55% mean |error| (+4.2% bias) to **1.25%**
+>     (-0.7%), the chart's from 1.54% to 1.20%; from 16+ windows unchanged (0.76% /
+>     0.66%).
+>   - **Effect on the export:** players whose pace window sits at 15 read lower: two
+>     15.4-year-olds 85% → 74% and 80% → 69% (@25 954 → 855, 874 → 780), and three
+>     16.4-year-olds whose last stored day is from age 15.6-16.1 (80% → 69%, 86% → 75%,
+>     77% → 67%). A 16.4-year-old with a current window is unchanged (79%, OR at 17-20
+>     599 / 791 / 979 / 1,161).
+
 > **Measured against the smoothed rate of the top-5% line (2026-11-23, 2026-11-22
 > backup; the user's decision).** The line is a cross-section of many teams, and its yearly
 > gains step where scouting is thin: hockey 90 a season at 15 and 33 at 26, between 121 and
@@ -351,7 +398,8 @@ so the model leaves it inside the measured rate.
 > drawn on the charts is unchanged, so a 100% pace follows the smoothed rate, not the drawn
 > line exactly.
 >
-> **The factors against that rate:** hockey **1.00 / 0.98 / 1.02 / 0.94** since 2026-11-24,
+> **The factors against that rate:** hockey **1.00 / 0.99 / 1.06 / 0.93** since 2026-11-24 (from
+> 2025-11-10, with the junior rate at 15; see above), **1.00 / 0.98 / 1.02 / 0.94** before that,
 > with the 2026-11-24 cleaning (camps on whole-number days, bridged days, flat whole-number
 > stretches; base pace 55% at ≤21; OR 1.00 / 0.96 / 0.96 / 0.79 at 69%; basketball's OR 22-24 band 0.81 → 0.80, the rest unchanged; soccer
 > unchanged). Before that, hockey **1.00 / 0.96 / 0.96 / 0.88** (27 / 11 / 11 / 3
@@ -444,8 +492,8 @@ elite teams.
 - One player's history therefore mixes facility levels, and can't measure an age effect.
 - Different players over the same months all train under the same facilities, which is
   exactly what "how will he grow **here**" needs.
-- The factors come from 56-day windows since 2025-12-01, after the last upgrade, on the
-  Aug 28 backup.
+- The factors come from 56-day windows since 2025-11-10, the season start of the last
+  upgrade (2025-12-01 until 2026-11-24; see "the facility upgrade of 2025-11-10" above).
 - The same reasoning means past facility changes don't affect the Pace column either: it
   only ever looks at the last 56 days.
 
@@ -627,7 +675,7 @@ it does not recreate the chart. Axis, legend and tooltip say "OR" in OR mode.
 
   | Sport | Bands | Skill (base pace) | OR pace |
   |---|---|---|---|
-  | Hockey (since 2025-12-01) | ≤21 / 22 / 25 / 28 | 1.00 / 0.98 / 1.02 / 0.94 | **1.00 / 0.96 / 0.96 / 0.79** |
+  | Hockey (since 2025-11-10), junior rate 1.15 / OR 1.05 at 15 | ≤21 / 22 / 25 / 28 | 1.00 / 0.99 / 1.06 / 0.93 | **1.00 / 0.99 / 1.03 / 0.76** |
   | Soccer (all history), junior rate | 15 / 16 / 17+ | 1.78 / 1.23 / 1.00 | **1.35 / 1.23 / 1.00** |
 
 - **Basketball** measures OR growth the same way (`basketballOrModel()`, the same

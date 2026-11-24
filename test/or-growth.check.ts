@@ -202,16 +202,29 @@ check("hockey: a player at 100% of the OR line's rate projects along that rate",
 });
 
 check("hockey: the OR projection applies the OR age factors (divided out, then each year's)", () => {
-  // A 23-year-old at 66% (the 22-24 band, factor 0.96) projects as 66% / 0.96 x each year's factor.
+  // A 23-year-old at 66% (the 22-24 band) projects as 66% / its factor x each year's factor.
   const age = 23.5;
   const expected = hockey.orExpectedSeasonGain(23.25)!;
   const pace = hockey.measureOrPace(orVisits([[56, 2000], [0, 2000 + (0.66 * expected) / 2]]), age)!;
   near(pace.pace, 0.66, "measured", 1e-9);
   const gains = smoothedOrSeasonGains(hockeyOrLine);
   const underlying = 0.66 / hockey.orAgePaceFactor(23.25);
-  const want = 2000 + underlying * (gains[23] * 0.5 * 0.96 + gains[24] * 0.96 + gains[25] * 0.96);
+  const f = hockey.orAgePaceFactor;
+  const want = 2000 + underlying * (gains[23] * 0.5 * f(23) + gains[24] * f(24) + gains[25] * f(25));
   near(hockey.projectOr(2000, age, pace, 26), want, "23.5 -> 26", 1e-6);
-  eq(hockey.OR_AGE_PACE_FACTORS.map((band) => band.factor), [1, 0.96, 0.96, 0.79], "factors");
+  eq(hockey.OR_AGE_PACE_FACTORS.map((band) => band.factor), [1, 0.99, 1.03, 0.76], "factors");
+});
+
+check("hockey OR: the rate at 15 is the OR line's x1.05; 16 unchanged; a 15-year-old projects on it", () => {
+  const gains = smoothedOrSeasonGains(hockeyOrLine);
+  eq(JSON.stringify(hockey.OR_JUNIOR_RATE_FACTORS), JSON.stringify({ 15: 1.05 }), "factors");
+  near(hockey.orExpectedSeasonGain(15.5), gains[15] * 1.05, "15: x1.05");
+  eq(hockey.orExpectedSeasonGain(16.5), gains[16], "16 unchanged");
+  // Visits from 15.0 to 15.5 at the 16-year-old rate: the pace reads on the 16 scale.
+  const pace = hockey.measureOrPace(orVisits([[56, 300], [0, 300 + gains[16] / 2]]), 15.5)!;
+  near(pace.pace, gains[16] / (gains[15] * 1.05), "pace", 1e-9);
+  // OR-only visits: no camp allowance. Half of 15's corrected year, then 16.
+  near(hockey.projectOr(500, 15.5, pace, 17), 500 + pace.pace! * (gains[15] * 1.05 * 0.5 + gains[16]), "15.5 -> 17", 1e-6);
 });
 
 check("hockey: the chart points start at today's OR, rise, stop at 35; none without a pace or OR", () => {

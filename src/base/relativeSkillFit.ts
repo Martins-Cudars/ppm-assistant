@@ -515,3 +515,23 @@ export function smoothedSeasonGains(
   for (let pass = 0; pass < passes; pass++) smooth = smoothSteps(smooth);
   return Object.fromEntries(table.slice(0, -1).map((row, i) => [row.age, Math.round(smooth[i] * 10) / 10]));
 }
+
+/**
+ * A reference rate's gains at the junior ages, scaled by their factors
+ * (JUNIOR_RATE_FACTORS in src/sports/<sport>/growthPace.ts: soccer 15 and 16,
+ * hockey 15). Each factor replaces that whole year's rate, a step at the
+ * birthday like every other year's rate. An age the rate lacks (a refit line
+ * starting later) is left out rather than turned into NaN, which would
+ * silently disable Pace there; the soccer-growth and growth-pace checks fail
+ * if the current line lacks one.
+ */
+export const juniorRates = (
+  gains: Readonly<Record<number, number>>,
+  factors: Readonly<Record<number, number>>
+): Record<number, number> =>
+  Object.fromEntries(
+    Object.entries(factors).flatMap(([age, factor]) => {
+      const gain = gains[Number(age)];
+      return Number.isFinite(gain) ? [[age, gain * factor]] : [];
+    })
+  );
