@@ -461,6 +461,8 @@ At 18 it overshoots by +17%. That window is his last two months at the elite tea
 the facility effect, not the model. At 22 the error went from −7% to −3%, once the 17 injury
 days in that window were skipped.
 
+To replay the model for any hockey player, run `scripts/backtest.ts <backup.json> "<player name>" ... [--step 0.5] [--json out.json]` (built like the checks; see its header): it prints predicted vs actual OR and rating from each cutoff age.
+
 ### Camp allowance
 
 Pace skips camp days, so it describes normal training. **But camps are a regular budget, not
