@@ -263,6 +263,11 @@ don't**, at least for how gains split between skills. Checked against the Aug 28
 Weighting points by quality would have made the numbers worse. Re-run this check before
 adding it.
 
+**National-team game days are not modelled.** On a day a player plays for his national team,
+that day's training gain is about 30-40% higher, which inflates his measured Pace by roughly
+3-4% (an Estonia U18 hockey player, 2026-11); most players never play for a national team,
+so the model leaves it inside the measured rate.
+
 ### Pace slows with age: `AGE_PACE_FACTORS`
 
 > **Measured against the smoothed rate of the top-5% line (2026-11-23, 2026-11-22
