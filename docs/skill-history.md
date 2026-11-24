@@ -469,6 +469,12 @@ it does not recreate the chart. Axis, legend and tooltip say "OR" in OR mode.
   axis uses `growthMetricScale` (OR: not from zero, titled "OR"). Seen in a static harness
   from the 2026-11-22 backup: same chart instance after the switch, a hidden player still
   hidden.
+- **The tooltip shows only the lines with a point at the hovered age** (2026-11-24,
+  `PROFILE_CHART_INTERACTION` in `src/components/growthChart.ts`, all three sports: nearest
+  point along the age axis). Hockey's chart used Chart.js's `index` mode, which pairs lines
+  by array position: at 17 a 16.4-year-old's tooltip showed his third history point (376)
+  and the OR projection's point at 18 (851), at 20 the projection at 21 (1,505). The drawn
+  line was right (620 at 17). `test/growth-chart.check.ts` hovers a real Chart.js chart.
 - **An unscouted player** (no skills read) opens on OR, and the Skill view leaves out the
   "now" points, whose rating would be a guess from OR.
 
