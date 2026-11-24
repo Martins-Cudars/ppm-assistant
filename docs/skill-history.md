@@ -116,19 +116,25 @@ When nobody is logged in, PPM shows a shared demo team, "Public account": basket
 >     6 + 5 days (83% Pace for a 56-day window ending Dec 5, now 78%).
 >   - Every other step of 1-3 days is judged as a stretch: whole-number days, the step
 >     between a decimal and a whole-number capture, and a daily run's days, so a camp that
->     crosses a change of capture type is one stretch (a stretch needs at least one step
->     that isn't decimal on both ends). Runs that touch are joined.
+>     crosses a change of capture type is one stretch. A stretch needs a step that touches
+>     a whole-number capture: decimal days alone, gaps included, keep the day-by-day rule.
+>     Runs that touch are joined.
 >   - The normal rate is robust to camps: the window's short steps in 4-day blocks (no-gain
->     blocks left out), pooled over the blocks between the 10th and 70th percentile by rate.
->     Two 7-day camps in a window don't lift it.
+>     blocks, flat decimal days and decimal-to-whole steps left out: the floor loses that
+>     day's fractions), pooled over the blocks between the 10th and 70th percentile by rate.
+>     Two 7-day camps in a window don't lift it. With 3 blocks it is the middle one (a camp
+>     block is the top one); with fewer, the decimal days' median day.
 >   - A stretch is a camp at 4+ days over 1.5× that rate once rounding is taken off, and,
 >     with a whole-number end, at least 4 points above it; of those, the one with the most
->     gain above normal less 0.4 of a normal day (at least a point) per day. Rounding is
->     0.25 of a point per skill that changed, per whole-number end (a floor's error has a
->     mean of 0 and an sd of 0.41 a skill with both ends whole). The review asked for 0.5
->     per end per skill, the worst case; on synthetic whole-number days that hid a 7-day 2×
->     camp, whose floors already read low.
-> - **No training on whole-number days** (new): every skill unchanged for at least 4 days
+>     gain above normal less 0.4 of a normal day (at least a point) per day. Rounding, per
+>     skill that changed, depends on the ends: whole to whole 0.25 an end (the floors' errors
+>     cancel on average, sd 0.41 a skill; 0.5 an end hid a 7-day 2× camp on synthetic
+>     whole-number days, the user accepted 0.25); whole to decimal 0.75, as only the start
+>     is floored and the stretch reads 0.5 a skill high on average (that half point also
+>     comes off the excess); decimal to whole nothing, as it reads low.
+> - **No training on whole-number days** (new): every skill unchanged - to the hundredth on
+>   decimal days, exactly on whole-number steps, as whole numbers across a switch, so an
+>   injury reads the same whatever the capture mix - for at least 4 days
 >   and as long as the normal rate needs to gain 4 points (at 0.3 a day, 14 days), so a
 >   slow trainer's quiet days between +1 ticks stay in. Marks Valnis (hockey) had a 12-day
 >   injury on squad-overview days: with the camp skipped but the injury kept he read 51%;
@@ -137,7 +143,9 @@ When nobody is logged in, PPM shows a shared demo team, "Public account": basket
 >   at most 2 a season, usually at the end of the season. Every run is held to them: cut at
 >   season starts; each season keeps at most 2 camps and 14 days (basketball 10), one camp
 >   per run first, strongest first, then the camps left extend longer runs; a stretch cut
->   down to fit must still pass the camp test, or it is dropped. A run of n days counts as
+>   down to fit must still pass the camp test, or it is dropped, and a part cut off by a
+>   season start needs 4 days, so a 1-3-day sliver is dropped and doesn't use the new
+>   season's camp. A multi-day step counts in the season of its middle day. A run of n days counts as
 >   ceil(n ÷ 7) camps, as camps are held back to back (the user accepted this): the backup
 >   has soccer's 14-day run (Aug 25-Sep 7) wholly inside one season, hockey's June 14
 >   across a season start, and basketball's 10-day windows. So an 8-day run alone is 7 +
@@ -345,7 +353,7 @@ so the model leaves it inside the measured rate.
 >
 > **The factors against that rate:** hockey **1.00 / 0.98 / 1.02 / 0.94** since 2026-11-24,
 > with the 2026-11-24 cleaning (camps on whole-number days, bridged days, flat whole-number
-> stretches; base pace 55% at ≤21; OR 1.00 / 0.96 / 0.96 / 0.80 at 69%; basketball's OR 22-24 band 0.81 → 0.80, the rest unchanged; soccer
+> stretches; base pace 55% at ≤21; OR 1.00 / 0.96 / 0.96 / 0.79 at 69%; basketball's OR 22-24 band 0.81 → 0.80, the rest unchanged; soccer
 > unchanged). Before that, hockey **1.00 / 0.96 / 0.96 / 0.88** (27 / 11 / 11 / 3
 > players, base pace 59% at ≤21); soccer, all history, **1.78 at 15, 1.23 at 16**, 1.00
 > from 17 (26 / 28 / 27 players). Soccer's junior factors now scale its rate instead; see
@@ -617,7 +625,7 @@ it does not recreate the chart. Axis, legend and tooltip say "OR" in OR mode.
 
   | Sport | Bands | Skill (base pace) | OR pace |
   |---|---|---|---|
-  | Hockey (since 2025-12-01) | ≤21 / 22 / 25 / 28 | 1.00 / 0.98 / 1.02 / 0.94 | **1.00 / 0.96 / 0.96 / 0.80** |
+  | Hockey (since 2025-12-01) | ≤21 / 22 / 25 / 28 | 1.00 / 0.98 / 1.02 / 0.94 | **1.00 / 0.96 / 0.96 / 0.79** |
   | Soccer (all history), junior rate | 15 / 16 / 17+ | 1.78 / 1.23 / 1.00 | **1.35 / 1.23 / 1.00** |
 
 - **Basketball** measures OR growth the same way (`basketballOrModel()`, the same

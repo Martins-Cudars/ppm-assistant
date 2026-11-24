@@ -222,7 +222,7 @@ export const OR_SMOOTHED_SEASON_GAINS = smoothedOrSeasonGains(relativeOrReferenc
  * The OR pace's age factors, the same bands as AGE_PACE_FACTORS. Measured
  * 2026-11-24 with scripts/measure-age-factors.ts METRIC=or on the 2026-11-22
  * backup, the same 56-day windows since 2025-12-01, with the 2026-11-24
- * cleaning (OR pace 69% at <=21): 1.00 / 0.96 / 0.96 / 0.80 (27 / 11 /
+ * cleaning (OR pace 69% at <=21): 1.00 / 0.96 / 0.96 / 0.79 (27 / 11 /
  * 11 / 3 players; 1.00 / 0.94 / 0.94 / 0.78 at 70% before that change).
  * Close to the skill factors up to 27; 28+ rests on 3 players.
  */
@@ -230,7 +230,7 @@ export const OR_AGE_PACE_FACTORS: readonly { fromAge: number; factor: number }[]
   { fromAge: 0, factor: 1.0 },
   { fromAge: 22, factor: 0.96 },
   { fromAge: 25, factor: 0.96 },
-  { fromAge: 28, factor: 0.80 },
+  { fromAge: 28, factor: 0.79 },
 ];
 
 export const { measureOrPace, projectOr, orProjectionPoints, orExpectedSeasonGain, orAgePaceFactor } =
