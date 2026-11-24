@@ -202,16 +202,16 @@ check("hockey: a player at 100% of the OR line's rate projects along that rate",
 });
 
 check("hockey: the OR projection applies the OR age factors (divided out, then each year's)", () => {
-  // A 23-year-old at 66% (the 22-24 band, factor 0.95) projects as 66% / 0.95 x each year's factor.
+  // A 23-year-old at 66% (the 22-24 band, factor 0.96) projects as 66% / 0.96 x each year's factor.
   const age = 23.5;
   const expected = hockey.orExpectedSeasonGain(23.25)!;
   const pace = hockey.measureOrPace(orVisits([[56, 2000], [0, 2000 + (0.66 * expected) / 2]]), age)!;
   near(pace.pace, 0.66, "measured", 1e-9);
   const gains = smoothedOrSeasonGains(hockeyOrLine);
   const underlying = 0.66 / hockey.orAgePaceFactor(23.25);
-  const want = 2000 + underlying * (gains[23] * 0.5 * 0.95 + gains[24] * 0.95 + gains[25] * 0.95);
+  const want = 2000 + underlying * (gains[23] * 0.5 * 0.96 + gains[24] * 0.96 + gains[25] * 0.96);
   near(hockey.projectOr(2000, age, pace, 26), want, "23.5 -> 26", 1e-6);
-  eq(hockey.OR_AGE_PACE_FACTORS.map((band) => band.factor), [1, 0.95, 0.95, 0.79], "factors");
+  eq(hockey.OR_AGE_PACE_FACTORS.map((band) => band.factor), [1, 0.96, 0.96, 0.8], "factors");
 });
 
 check("hockey: the chart points start at today's OR, rise, stop at 35; none without a pace or OR", () => {

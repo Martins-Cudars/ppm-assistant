@@ -44,23 +44,36 @@ export function isWholeNumberCapture<K extends string>(entry: SkilledEntry<K>): 
  */
 export const CAMP_MIN_RUN_DAYS = 4;
 export const CAMP_GAIN_RATIO = 1.6;
+/**
+ * A camp judged as a stretch must beat this multiple of its normal gain. Lower
+ * than a single day's CAMP_GAIN_RATIO: four days or more average out a day's
+ * swings, and a 2x camp on whole-number days measures ~1.85x once its floors
+ * and the rounding allowance are taken off.
+ */
+export const CAMP_STRETCH_RATIO = 1.5;
 
 /**
- * A whole-number camp must also gain this many points above normal days. Each
- * end of a stretch loses the fractions of its trained skills (under a point
- * each), so a slow trainer's few +1 ticks can look like 1.6x his normal rate.
- * On the 2026-11-22 backup, 3 points still let through a 27-year-old
- * basketball player at 0.25 a day (5 points in 8 days); 4 drops him and a
- * 28-year-old hockey player, and keeps every youth camp (a hockey camp adds
- * ~1.3 points a day, so 7 days add ~9).
+ * A camp judged as a stretch must also gain this many points above normal
+ * when one of its ends is a whole-number capture. A slow trainer's few +1
+ * ticks can look like 1.6x his normal rate: on the 2026-11-22 backup, 3 points
+ * still let through a 27-year-old basketball player at 0.25 a day (5 points in
+ * 8 days); 4 drops him and a 28-year-old hockey player, and keeps every youth
+ * camp (a hockey camp adds ~1.3 points a day, so 7 days add ~9).
  */
 export const COARSE_MIN_EXCESS_POINTS = 4;
 /**
- * What the floors of a whole-number stretch's two ends can add to its gain:
- * each trained skill's fraction is lost at one end and may be whole at the
- * other. The stretch's rate must beat CAMP_GAIN_RATIO without it.
+ * What rounding can add to a stretch's gain, per skill that changed across it
+ * and per whole-number end. Each such end floors that skill, losing a
+ * fraction spread evenly over 0-1, so a skill's error has a mean of 0 and a
+ * spread (sd) of 0.41 with both ends whole: 0.25 a skill an end is half a
+ * point a skill, 1.2 sd for four trained skills. A full point a skill (the
+ * worst case) hid a 7-day camp at 2x on synthetic whole-number days, whose
+ * floors already read low. The stretch's rate must beat CAMP_STRETCH_RATIO
+ * without it.
  */
-export const COARSE_ROUNDING_POINTS = 1;
+export const ROUNDING_POINTS_PER_SKILL_END = 0.25;
+/** The blocks by rate that normalDailyRate pools: from the 10th to the 70th percentile. */
+export const NORMAL_RATE_BLOCKS: readonly [number, number] = [0.1, 0.7];
 /**
  * Among the stretches that pass, the camp is the one with the most gain above
  * normal less this share of a normal day (at least a point) per day: a camp
@@ -69,6 +82,20 @@ export const COARSE_ROUNDING_POINTS = 1;
  * many days, which would otherwise stretch a camp over the days after it.
  */
 export const COARSE_DAY_PENALTY = 0.4;
+/**
+ * A day just under the camp line still belongs to a camp run when strong
+ * days surround it and it reaches this share of the line (see cleanedGains).
+ */
+export const CAMP_BRIDGE_SHARE = 0.9;
+/**
+ * No training on whole-number days: every skill unchanged for at least this
+ * many days, and for as long as the window's normal rate needs to gain
+ * FLAT_STRETCH_MIN_POINTS - so a slow trainer's quiet days between +1 ticks
+ * are not mistaken for it (at 0.3 a day that is 14 days; 3 points still let
+ * one synthetic slow trainer's 10 quiet days through).
+ */
+export const FLAT_STRETCH_MIN_DAYS = 4;
+export const FLAT_STRETCH_MIN_POINTS = 4;
 /** Steps longer than this are gaps (occasional visits): never judged, always kept. */
 export const COARSE_MAX_STEP_DAYS = 3;
 
@@ -83,21 +110,64 @@ export interface CampLimits {
   /** The longest one camp can be. */
   maxRunDays: number;
   maxCampsPerSeason: number;
+  /** Camp days a season at most: caps both the camps detected and the allowance a projection adds back. */
   maxDaysPerSeason: number;
 }
 
-/** Hockey's and soccer's limits: 2 camps of up to 7 days a season. */
+/** The camp limits and how far back a player's own camp record is read: every sport's camp settings. */
+export interface CampRecordOptions extends CampLimits {
+  lookbackDays: number;
+}
+
+/** Hockey's and soccer's limits: 2 camps of up to 7 days, 14 days a season. */
 export const DEFAULT_CAMP_LIMITS: CampLimits = { maxRunDays: 7, maxCampsPerSeason: 2, maxDaysPerSeason: 14 };
 
-/** How camps are judged: the sport's limits, and which game season a date is in. */
+/** The most camp days one season can hold: the one limit stretches and seasons are both read against. */
+const campDaysInSeason = (limits: CampLimits) =>
+  Math.min(limits.maxDaysPerSeason, limits.maxCampsPerSeason * limits.maxRunDays);
+
+/**
+ * Which game season a day is in, from whole days only: today's date and the
+ * game's season day on it. Every player ages at the season start, so the
+ * season is what changes there.
+ */
+export interface SeasonClock {
+  /** Today, as "YYYY-MM-DD" in local time - the capture paths' convention (todayIsoDate). */
+  today: string;
+  /** The game's season day today, 1 to daysPerSeason. */
+  seasonDay: number;
+  daysPerSeason: number;
+}
+
+/** The season a date is in: 0 for today's, -1 for the one before, and so on. */
+export function seasonOfDate(clock: SeasonClock, isoDate: string): number {
+  return Math.floor((clock.seasonDay - 1 - daysBetween(isoDate, clock.today)) / clock.daysPerSeason);
+}
+
+/**
+ * The season clock from a player's exact age (age + seasonDay / daysPerSeason,
+ * as every sport's getExactAge gives it) and the time now. The season day is
+ * read back as a whole number and today as the local date, so no time of day
+ * can move a season start by a day. A stale season day (a page read before
+ * midnight) still shifts it, as it shifts the ages.
+ */
+export function seasonClock(currentExactAge: number, daysPerSeason: number, now: number = Date.now()): SeasonClock {
+  const day = Math.round((currentExactAge - Math.floor(currentExactAge)) * daysPerSeason);
+  const date = new Date(now);
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const dayOfMonth = String(date.getDate()).padStart(2, "0");
+  return {
+    today: `${date.getFullYear()}-${month}-${dayOfMonth}`,
+    seasonDay: day === 0 ? daysPerSeason : day,
+    daysPerSeason,
+  };
+}
+
+/** How camps are judged: the sport's limits, and the game's seasons. */
 export interface CampContext {
   limits?: CampLimits;
-  /**
-   * The game season of a date: any number that changes at each season start,
-   * e.g. the player's whole age on that day. Without it the window is read
-   * as one season.
-   */
-  seasonOf?: (isoDate: string) => number;
+  /** Without it the window is read as one season. */
+  season?: SeasonClock;
 }
 
 /**
@@ -133,10 +203,11 @@ type Interval<K extends string> = {
   days: number;
   gains: Record<K, number>;
   total: number;
-  /** A 1-day step between two decimal entries - the only kind that can be judged. */
+  /** A 1-day step between two decimal entries - the only kind judged a day at a time. */
   judgeable: boolean;
-  /** Between two whole-number captures: judged only as part of a stretch (coarseCampRuns). */
-  wholeNumber: boolean;
+  /** Whether the entry it starts from, and the one it ends on, are whole-number captures. */
+  fromWhole: boolean;
+  toWhole: boolean;
 };
 
 export interface CleaningOptions {
@@ -153,98 +224,119 @@ export interface CleaningOptions {
 /** Normal days needed for a skill to get its own camp baseline; fewer fall back to all days. */
 const PER_SKILL_MIN_DAYS = 3;
 
-/** A candidate camp: its intervals and the normal daily gain each is judged against. */
-type CampRun<K extends string> = { intervals: Interval<K>[]; baseOf: (interval: Interval<K>) => number };
-
 const daysOf = (intervals: readonly { days: number }[]) => intervals.reduce((sum, i) => sum + i.days, 0);
 const totalOf = (intervals: readonly { total: number }[]) => intervals.reduce((sum, i) => sum + i.total, 0);
 const medianOf = (values: number[]) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
 
+/** The normal daily gain each step of a candidate camp is judged against. */
+type BaseOf<K extends string> = (interval: Interval<K>) => number;
+
 /**
- * Camps in whole-number stretches: steps of up to COARSE_MAX_STEP_DAYS days
- * between two whole-number captures, which can't be judged a day at a time. A single whole-number step is noisy,
- * so a camp is judged as a stretch against the rest of the window:
- *
- * - The normal daily rate is `dailyBaseline` (the window's judgeable decimal
- *   days, when it has a week of them), else the rate of its other
- *   whole-number steps, leaving out stretches of CAMP_MIN_RUN_DAYS or more
- *   with no gain at all (no training: an injured soccer player's flat month
- *   made his ordinary days on return read as a camp).
- * - A camp is a stretch of CAMP_MIN_RUN_DAYS to `maxDays` days over
- *   CAMP_GAIN_RATIO x that rate (less COARSE_ROUNDING_POINTS) and at least
- *   COARSE_MIN_EXCESS_POINTS above it; of those, the one with the most gain
- *   above normal less COARSE_DAY_PENALTY of a normal day per day. Then the
- *   next, until none is left.
+ * Whether consecutive steps still look like a camp: over CAMP_STRETCH_RATIO x
+ * their normal gain once rounding is taken off, and - when an end is a
+ * whole-number capture - at least COARSE_MIN_EXCESS_POINTS above normal.
+ * Rounding is ROUNDING_POINTS_PER_SKILL_END for each skill that changed
+ * across them, at each whole-number end.
  */
-function coarseCampRuns<K extends string>(
-  intervals: Interval<K>[],
-  skip: Set<Interval<K>>,
-  dailyBaseline: number | null,
-  maxDays: number
-): CampRun<K>[] {
-  // Only steps between two whole-number captures: the step from a decimal day
-  // to a whole-number one loses that day's fractions (-2.4 for one soccer
-  // player), which would read as a slow stretch.
-  const coarse = (interval: Interval<K>) =>
-    interval.wholeNumber && interval.days <= COARSE_MAX_STEP_DAYS && !skip.has(interval);
+function looksLikeCamp<K extends string>(
+  stretch: Interval<K>[],
+  baseOf: BaseOf<K>,
+  skillNames: readonly K[]
+): boolean {
+  const days = daysOf(stretch);
+  if (stretch.length === 0 || days < CAMP_MIN_RUN_DAYS) return false;
+  const total = totalOf(stretch);
+  const normal = stretch.reduce((sum, interval) => sum + baseOf(interval) * interval.days, 0);
+  const wholeEnds = (stretch[0].fromWhole ? 1 : 0) + (stretch[stretch.length - 1].toWhole ? 1 : 0);
+  const changed = skillNames.filter(
+    (skill) => Math.abs(stretch.reduce((sum, interval) => sum + interval.gains[skill], 0)) >= 0.01
+  ).length;
+  const rounding = ROUNDING_POINTS_PER_SKILL_END * changed * wholeEnds;
+  if (total - rounding <= CAMP_STRETCH_RATIO * normal) return false;
+  return wholeEnds === 0 || total - normal >= COARSE_MIN_EXCESS_POINTS;
+}
 
-  const idle = new Set<Interval<K>>();
-  let flat: Interval<K>[] = [];
-  const closeFlat = () => {
-    if (daysOf(flat) >= CAMP_MIN_RUN_DAYS) flat.forEach((interval) => idle.add(interval));
-    flat = [];
-  };
+/**
+ * The window's normal daily rate, robust to the camps and idle days in it:
+ * its short steps (COARSE_MAX_STEP_DAYS or fewer days) cut into
+ * CAMP_MIN_RUN_DAYS-day blocks, leaving out blocks with no gain (no training:
+ * an injured soccer player's flat month made his ordinary days on return read
+ * as a camp), and pooled over the middle blocks by rate. Camps fill at most
+ * 14 of 56 days, a quarter of the blocks, which the top cut drops: two 7-day
+ * camps don't lift it. 0 with fewer than 3 blocks.
+ */
+function normalDailyRate<K extends string>(intervals: Interval<K>[], usable: (interval: Interval<K>) => boolean): number {
+  const blocks: { total: number; days: number }[] = [];
+  let block: Interval<K>[] = [];
   for (const interval of intervals) {
-    if (coarse(interval) && interval.total <= 0) flat.push(interval);
-    else closeFlat();
+    if (!usable(interval) || interval.days > COARSE_MAX_STEP_DAYS) {
+      block = [];
+      continue;
+    }
+    block.push(interval);
+    if (daysOf(block) >= CAMP_MIN_RUN_DAYS) {
+      if (totalOf(block) > 0) blocks.push({ total: totalOf(block), days: daysOf(block) });
+      block = [];
+    }
   }
-  closeFlat();
+  if (blocks.length < 3) return 0;
+  // The middle blocks by rate, pooled: a median of whole-number blocks moves in
+  // quarter-point steps (5 or 6 points in 4 days), so the rate is the pooled
+  // gain of the blocks between NORMAL_RATE_BLOCKS, which leaves out the
+  // fastest - where camps are - and the slowest.
+  const sorted = [...blocks].sort((a, b) => a.total / a.days - b.total / b.days);
+  const middle = sorted.slice(
+    Math.floor(NORMAL_RATE_BLOCKS[0] * sorted.length),
+    Math.max(Math.floor(NORMAL_RATE_BLOCKS[0] * sorted.length) + 1, Math.ceil(NORMAL_RATE_BLOCKS[1] * sorted.length))
+  );
+  return totalOf(middle) / daysOf(middle);
+}
 
-  const runs: CampRun<K>[] = [];
+/**
+ * Camps judged as a stretch against the window's normal rate (`base`): over
+ * the steps of up to COARSE_MAX_STEP_DAYS days, a day-by-day run's included.
+ * A stretch must hold at least one step that can't be judged day by day - a
+ * whole-number day, or the step between a decimal and a whole-number capture -
+ * so a camp that crosses a change in capture type is one stretch, and decimal
+ * days alone keep the day-by-day rule.
+ *
+ * A camp is a stretch of up to `maxDays` days that looksLikeCamp; of those,
+ * the one with the most gain above normal less COARSE_DAY_PENALTY of a normal
+ * day (at least a point) per day. Then the next, until none is left.
+ */
+function stretchCampRuns<K extends string>(
+  intervals: Interval<K>[],
+  eligible: (interval: Interval<K>) => boolean,
+  base: number,
+  skillNames: readonly K[],
+  maxDays: number
+): Interval<K>[][] {
+  if (!(base > 0)) return [];
+  const step = (interval: Interval<K>) => eligible(interval) && interval.days <= COARSE_MAX_STEP_DAYS;
+  const baseOf = () => base;
+
+  const runs: Interval<K>[][] = [];
   const taken = new Set<Interval<K>>();
   for (;;) {
-    const pool = intervals.filter((interval) => coarse(interval) && !idle.has(interval) && !taken.has(interval));
-    const poolDays = daysOf(pool);
-    const poolTotal = totalOf(pool);
-    let best: { from: number; to: number; score: number; base: number } | null = null;
-
+    let best: { from: number; to: number; score: number } | null = null;
     for (let from = 0; from < intervals.length; from++) {
-      let days = 0;
-      let total = 0;
-      let pooledDays = 0;
-      let pooledTotal = 0;
       for (let to = from; to < intervals.length; to++) {
         const interval = intervals[to];
-        if (!coarse(interval) || taken.has(interval)) break;
-        days += interval.days;
-        total += interval.total;
-        if (!idle.has(interval)) {
-          pooledDays += interval.days;
-          pooledTotal += interval.total;
-        }
+        if (!step(interval) || taken.has(interval)) break;
+        const stretch = intervals.slice(from, to + 1);
+        const days = daysOf(stretch);
         if (days > maxDays) break;
-        if (days < CAMP_MIN_RUN_DAYS) continue;
-        // The rate outside this stretch: a week of it at least.
-        const outsideDays = poolDays - pooledDays;
-        const base =
-          dailyBaseline ?? (outsideDays >= 2 * CAMP_MIN_RUN_DAYS ? (poolTotal - pooledTotal) / outsideDays : null);
-        if (base === null || !(base > 0)) continue;
-        const excess = total - base * days;
-        // Rounding can lend a stretch up to COARSE_ROUNDING_POINTS it never gained.
-        if ((total - COARSE_ROUNDING_POINTS) / days <= CAMP_GAIN_RATIO * base) continue;
-        if (excess < COARSE_MIN_EXCESS_POINTS) continue;
+        if (stretch.every((i) => i.judgeable) || !looksLikeCamp(stretch, baseOf, skillNames)) continue;
         // Each day costs COARSE_DAY_PENALTY of a normal day, so a camp isn't
         // stretched over the normal days beside it.
-        const score = excess - COARSE_DAY_PENALTY * Math.max(base, 1) * days;
-        if (best === null || score > best.score) best = { from, to, score, base };
+        const score = totalOf(stretch) - base * days - COARSE_DAY_PENALTY * Math.max(base, 1) * days;
+        if (best === null || score > best.score) best = { from, to, score };
       }
     }
-
     if (best === null) break;
     const camp = intervals.slice(best.from, best.to + 1);
     camp.forEach((interval) => taken.add(interval));
-    const base = best.base;
-    runs.push({ intervals: camp, baseOf: () => base });
+    runs.push(camp);
   }
   return runs;
 }
@@ -255,49 +347,53 @@ function coarseCampRuns<K extends string>(
  * backup has soccer's 14-day run at 2.0-3.1 a day (Aug 25 - Sep 7) wholly
  * before a season start, hockey's June run of 14 across one, and
  * basketball's 10-day windows (2 x 5). So a run of n days is
- * ceil(n / maxRunDays) camps.
+ * ceil(n / maxRunDays) camps (the user's decision, 2026-11-24).
  *
  * - A run is cut at each season start, and each part counts against its own
  *   season.
  * - Each season keeps at most `maxCampsPerSeason` camps and
- *   `maxDaysPerSeason` days. Each part first gets one camp, the strongest part
- *   (most gain above a normal day) first, then the season's camps left extend
- *   the longer parts. A part keeps its strongest stretch that fits: an 8-day
- *   run in a season that already had a 7-day camp keeps 7; alone, all 8
- *   (7 + 1); a third camp is dropped.
+ *   campDaysInSeason(limits) days. Each part first gets one camp, the
+ *   strongest part (most gain above a normal day) first, then the season's
+ *   camps left extend the longer parts. A part keeps its strongest stretch
+ *   that fits: an 8-day run in a season that already had a 7-day camp keeps
+ *   7; alone, all 8 (7 + 1); a third camp is dropped.
+ * - A stretch kept shorter than its part must still looksLikeCamp, or it is
+ *   dropped: 2 days left of a season's budget don't make a camp. A whole part
+ *   stands as it is, even one cut short by a season start: its run passed.
  */
 function limitCamps<K extends string>(
-  candidates: CampRun<K>[],
+  runs: Interval<K>[][],
+  baseOf: BaseOf<K>,
+  skillNames: readonly K[],
   limits: CampLimits,
-  seasonOf: ((isoDate: string) => number) | undefined
+  season: SeasonClock | undefined
 ): Interval<K>[][] {
-  const season = (interval: Interval<K>) => (seasonOf ? seasonOf(interval.toDate) : 0);
+  const seasonOf = (interval: Interval<K>) => (season ? seasonOfDate(season, interval.toDate) : 0);
   const campsIn = (days: number) => Math.ceil(days / limits.maxRunDays);
+  const seasonDays = campDaysInSeason(limits);
+  const excess = (intervals: Interval<K>[]) =>
+    intervals.reduce((sum, interval) => sum + interval.total - baseOf(interval) * interval.days, 0);
 
-  type Part = { season: number; intervals: Interval<K>[]; run: CampRun<K> };
-  const excess = (part: Part, intervals = part.intervals) =>
-    intervals.reduce((sum, interval) => sum + interval.total - part.run.baseOf(interval) * interval.days, 0);
-
+  type Part = { season: number; intervals: Interval<K>[] };
   const parts: Part[] = [];
-  for (const run of candidates) {
-    run.intervals.forEach((interval, i) => {
-      if (i === 0 || season(interval) !== season(run.intervals[i - 1])) {
-        parts.push({ season: season(interval), intervals: [], run });
-      }
+  for (const run of runs) {
+    run.forEach((interval, i) => {
+      if (i === 0 || seasonOf(interval) !== seasonOf(run[i - 1])) parts.push({ season: seasonOf(interval), intervals: [] });
       parts[parts.length - 1].intervals.push(interval);
     });
   }
 
-  // The strongest stretch of the part with at most maxDays days.
+  // The strongest stretch of the part with at most maxDays days that is still a camp.
   const strongest = (part: Part, maxDays: number) => {
+    if (daysOf(part.intervals) <= maxDays) return part.intervals;
     let kept: Interval<K>[] = [];
     let keptExcess = -Infinity;
     for (let from = 0; from < part.intervals.length; from++) {
       for (let to = from + 1; to <= part.intervals.length; to++) {
         const slice = part.intervals.slice(from, to);
         if (daysOf(slice) > maxDays) break;
-        const value = excess(part, slice);
-        if (value > keptExcess) {
+        const value = excess(slice);
+        if (value > keptExcess && looksLikeCamp(slice, baseOf, skillNames)) {
           keptExcess = value;
           kept = slice;
         }
@@ -311,7 +407,7 @@ function limitCamps<K extends string>(
   // extend the longer runs (back-to-back camps).
   const kept = new Map<Part, Interval<K>[]>();
   const used = new Map<number, { camps: number; days: number }>();
-  const ordered = [...parts].sort((a, b) => excess(b) - excess(a));
+  const ordered = [...parts].sort((a, b) => excess(b.intervals) - excess(a.intervals));
   for (const extending of [false, true]) {
     for (const part of ordered) {
       const sofar = used.get(part.season) ?? { camps: 0, days: 0 };
@@ -321,7 +417,7 @@ function limitCamps<K extends string>(
       const campsLeft = limits.maxCampsPerSeason - sofar.camps + campsIn(daysOf(before));
       const maxDays = Math.min(
         (extending ? campsLeft : Math.min(1, campsLeft)) * limits.maxRunDays,
-        limits.maxDaysPerSeason - sofar.days + daysOf(before)
+        seasonDays - sofar.days + daysOf(before)
       );
       const next = strongest(part, maxDays);
       if (next.length === 0 || daysOf(next) <= daysOf(before)) continue;
@@ -345,28 +441,38 @@ function limitCamps<K extends string>(
  * main skills flat, but on 87% of those another skill grew (training simply
  * went elsewhere that day) - real training that must count.
  *
+ * No-training days:
+ *
+ * - On decimal days, a 1-day step between two decimal entries with no gain.
+ * - On whole-number days (squad overview, profile), only a stretch: every
+ *   skill unchanged over at least FLAT_STRETCH_MIN_DAYS days, and long enough
+ *   that the window's normal rate would have shown FLAT_STRETCH_MIN_POINTS
+ *   (since 2026-11-24: a hockey player's 12-day injury on whole-number days
+ *   read 51% for ~68%). A single whole-number day can't be judged: most
+ *   normal training days show no change there. Skipping those while still
+ *   counting the gain when a number ticked up read a pace ~1.8x too high
+ *   (0.7 points a day over 7 skills: 25 of 56 days looked flat), and a slow
+ *   trainer still ticks +1 every few days.
+ *
  * Training camps (about double training, up to 7 days, 2 a season) are skipped
  * too, so the pace describes normal training rather than whichever event a
  * window caught:
  *
  * - on decimal days, a run of CAMP_MIN_RUN_DAYS+ days each over
- *   CAMP_GAIN_RATIO x the window's normal day;
- * - on whole-number days (isWholeNumberCapture), the stretch of 1-3-day steps
- *   with the most gain above a normal day, at over CAMP_GAIN_RATIO x its rate
- *   (coarseCampRuns). Until 2026-11-24 these were never judged, so a camp on
- *   squad-overview days stayed in the pace and the camp allowance was added on
- *   top: a 16-year-old read 94% for about 75%;
- * - either kind held to the game's limits (limitCamps, CampContext).
+ *   CAMP_GAIN_RATIO x the window's normal day - bridging one day just under it
+ *   (CAMP_BRIDGE_SHARE) between strong days;
+ * - as a stretch (stretchCampRuns) over the short steps, holding at least one
+ *   whole-number or mixed step. Until 2026-11-24
+ *   whole-number days were never judged, so a camp on squad-overview days
+ *   stayed in the pace and the camp allowance was added on top: a
+ *   16-year-old read 94% for about 75%;
+ * - runs that touch are joined, so a camp that crosses a change in capture
+ *   type is one camp; then all are held to the game's limits (limitCamps).
  *
- * No-training days are judged only on 1-day steps between two decimal entries.
- * Squad-overview and profile days store integers, so most normal training
- * days show no change. Skipping those as "no training" while still counting
- * the gain when the number ticked up read a pace ~1.8x too high (0.7 points a
- * day over 7 skills: 25 of 56 days looked flat). Steps longer than
- * COARSE_MAX_STEP_DAYS (gaps, occasional profile visits) are never judged and
- * are measured endpoint to endpoint. A window ending on a whole-number day only
- * loses the fraction at its end (under a point per trained skill), reading
- * slightly low.
+ * Steps longer than COARSE_MAX_STEP_DAYS (gaps, occasional profile visits)
+ * are never judged and are measured endpoint to endpoint. A window ending on a
+ * whole-number day only loses the fraction at its end (under a point per
+ * trained skill), reading slightly low.
  */
 export function cleanedGains<K extends string>(
   window: SkilledEntry<K>[],
@@ -384,39 +490,56 @@ export function cleanedGains<K extends string>(
       ])
     ) as Record<K, number>;
     const days = daysBetween(window[i - 1].date, window[i].date);
+    const fromWhole = isWholeNumberCapture(window[i - 1]);
+    const toWhole = isWholeNumberCapture(window[i]);
     intervals.push({
       toDate: window[i].date,
       days,
       gains,
       total: skillNames.reduce((sum, skill) => sum + gains[skill], 0),
-      judgeable:
-        days === 1 && !isWholeNumberCapture(window[i - 1]) && !isWholeNumberCapture(window[i]),
-      wholeNumber: isWholeNumberCapture(window[i - 1]) && isWholeNumberCapture(window[i]),
+      judgeable: days === 1 && !fromWhole && !toWhole,
+      fromWhole,
+      toWhole,
     });
   }
 
   // "Daily" below always means judgeable: a 1-day step between decimal entries.
   const isDaily = (interval: Interval<K>) => interval.judgeable;
   const isFlat = (interval: Interval<K>) => isDaily(interval) && Math.abs(interval.total) < 0.01;
+  const unchanged = (interval: Interval<K>) => skillNames.every((skill) => Math.abs(interval.gains[skill]) < 0.01);
+
+  // The normal daily rate of the window's short steps, flat decimal days left out.
+  const normalRate = normalDailyRate(intervals, (interval) => !isFlat(interval));
+
+  // No training: flat decimal days, and long flat whole-number stretches.
+  const flat = new Set(intervals.filter(isFlat));
+  const flatStretchDays =
+    normalRate > 0 ? Math.max(FLAT_STRETCH_MIN_DAYS, Math.ceil(FLAT_STRETCH_MIN_POINTS / normalRate)) : Infinity;
+  let still: Interval<K>[] = [];
+  const closeStill = () => {
+    if (daysOf(still) >= flatStretchDays) still.forEach((interval) => flat.add(interval));
+    still = [];
+  };
+  for (const interval of intervals) {
+    if (!isDaily(interval) && interval.days <= COARSE_MAX_STEP_DAYS && unchanged(interval)) still.push(interval);
+    else closeStill();
+  }
+  closeStill();
+  const flatDays = daysOf([...flat]);
 
   const skip = new Set<Interval<K>>();
-
   // Mostly flat means not being trained at all - keep those days, so the
   // pace reads low rather than measuring whatever few days are left.
-  const flatDays = intervals.filter(isFlat).length;
-  if (flatDays <= NOT_TRAINING_SHARE * spanDays) {
-    intervals.filter(isFlat).forEach((interval) => skip.add(interval));
-  }
+  if (flatDays <= NOT_TRAINING_SHARE * spanDays) flat.forEach((interval) => skip.add(interval));
 
-  // Camps: runs well above this window's normal day - judged day by day on
-  // decimal days, as a stretch on whole-number days - held to the game's
-  // camp limits.
+  // Camps, day by day on decimal days: runs of days well above the normal day.
   const trainedSkill = (interval: Interval<K>) =>
     skillNames.reduce((top, skill) => (interval.gains[skill] > interval.gains[top] ? skill : top));
   const normal = intervals.filter((interval) => isDaily(interval) && !isFlat(interval));
-  const candidates: CampRun<K>[] = [];
-  const overall = normal.length > 0 ? medianOf(normal.map((interval) => interval.total)) : null;
-  if (overall !== null) {
+  const base = new Map<Interval<K>, number>();
+  const dailyRuns: Interval<K>[][] = [];
+  if (normal.length > 0) {
+    const overall = medianOf(normal.map((interval) => interval.total));
     const bySkill = new Map<K, number>();
     if (options.perSkillCampBaseline) {
       skillNames.forEach((skill) => {
@@ -426,27 +549,61 @@ export function cleanedGains<K extends string>(
     }
     // Each skill's median includes its camp days too, which pulls it up - but
     // camps are at most 14 of 56 days, so the median stays a normal day.
-    const baseOf = (interval: Interval<K>) => bySkill.get(trainedSkill(interval)) ?? overall;
+    const dayBase = (interval: Interval<K>) => bySkill.get(trainedSkill(interval)) ?? overall;
+    const strong = (interval: Interval<K> | undefined) =>
+      !!interval && isDaily(interval) && interval.total > CAMP_GAIN_RATIO * dayBase(interval);
+    // One day just under the line between strong days stays in the run: a
+    // hockey camp in Nov 2025 gained 2.25 on two days against a 2.256 line,
+    // and was read as three short runs.
+    const bridge = (i: number) =>
+      isDaily(intervals[i]) &&
+      intervals[i].total >= CAMP_BRIDGE_SHARE * CAMP_GAIN_RATIO * dayBase(intervals[i]) &&
+      strong(intervals[i - 1]) &&
+      strong(intervals[i + 1]);
     let run: Interval<K>[] = [];
     const closeRun = () => {
-      if (run.length >= CAMP_MIN_RUN_DAYS) candidates.push({ intervals: run, baseOf });
+      if (run.length >= CAMP_MIN_RUN_DAYS) {
+        dailyRuns.push(run);
+        run.forEach((interval) => base.set(interval, dayBase(interval)));
+      }
       run = [];
     };
-    for (const interval of intervals) {
-      if (isDaily(interval) && interval.total > CAMP_GAIN_RATIO * baseOf(interval)) run.push(interval);
+    intervals.forEach((interval, i) => {
+      if (strong(interval) || (run.length > 0 && bridge(i))) run.push(interval);
       else closeRun();
-    }
+    });
     closeRun();
   }
-  // Whole-number stretches: against the decimal days' normal day when the
-  // window has a week of them, else against their own.
+
+  // Then as stretches over the short steps, a daily run's days included, so a
+  // run that goes on into whole-number days is one camp.
   const limits = campContext.limits ?? DEFAULT_CAMP_LIMITS;
-  candidates.push(
-    ...coarseCampRuns(intervals, skip, normal.length >= 7 ? overall : null, limits.maxCampsPerSeason * limits.maxRunDays)
+  const stretchRuns = stretchCampRuns(
+    intervals,
+    (interval) => !skip.has(interval) && !flat.has(interval),
+    normalRate,
+    skillNames,
+    campDaysInSeason(limits)
   );
+  stretchRuns.flat().forEach((interval) => {
+    if (!base.has(interval)) base.set(interval, normalRate);
+  });
+
+  // Runs that touch are one run: a camp across a change of capture type.
+  const inRun = new Set([...dailyRuns.flat(), ...stretchRuns.flat()]);
+  const runs: Interval<K>[][] = [];
+  let current: Interval<K>[] = [];
+  for (const interval of intervals) {
+    if (inRun.has(interval)) current.push(interval);
+    else if (current.length > 0) {
+      runs.push(current);
+      current = [];
+    }
+  }
+  if (current.length > 0) runs.push(current);
 
   let skippedCampDays = 0;
-  for (const camp of limitCamps(candidates, limits, campContext.seasonOf)) {
+  for (const camp of limitCamps(runs, (interval) => base.get(interval) ?? 0, skillNames, limits, campContext.season)) {
     camp.forEach((interval) => skip.add(interval));
     skippedCampDays += daysOf(camp);
   }
@@ -475,22 +632,10 @@ export interface SkilledWindowOptions {
   windowDays: number;
   /** Fewer measured days than this: no window. */
   provisionalMinDays: number;
-  camps: {
-    /**
-     * Camp days a season at most: the game's limit, which caps both the camps
-     * detected in a season and the allowance a projection adds back.
-     */
-    maxDaysPerSeason: number;
-    /** The longest one camp can be (default DEFAULT_CAMP_LIMITS: 7). */
-    maxRunDays?: number;
-    /** Camps a season at most (default 2). */
-    maxCampsPerSeason?: number;
-    /** How far back the player's own camp record is read. */
-    lookbackDays: number;
-  };
+  camps: CampRecordOptions;
   cleaning?: CleaningOptions;
-  /** The game season of a date (CampContext.seasonOf); without it the window is one season. */
-  seasonOf?: (isoDate: string) => number;
+  /** The game's seasons (seasonClock), for the camp limits; without it the window is one season. */
+  season?: SeasonClock;
 }
 
 /** An entry that may carry skills, for any sport: windows keep only those that do. */
@@ -524,7 +669,7 @@ export interface SkilledWindow<K extends string, E extends MaybeSkilled> {
  * - Null with fewer than two such entries in it, or fewer than
  *   `provisionalMinDays` measured days.
  * - Camps are held to the game's limits (CampLimits): `camps` gives them and
- *   `seasonOf` the season of each day.
+ *   `season` the season of each day (seasonOfDate).
  * - The camp record reads a season back (`lookbackDays`), not just the window:
  *   camps come once or twice a season, so the window can miss one. Without a
  *   season of history the full allowance is assumed until his own record
@@ -539,14 +684,7 @@ export function measureSkilledWindow<K extends string, E extends MaybeSkilled>(
     .filter((entry): entry is WithSkills<E> => !!entry.skills)
     .sort((a, b) => a.date.localeCompare(b.date));
   if (usable.length < 2) return null;
-  const campContext: CampContext = {
-    limits: {
-      maxRunDays: options.camps.maxRunDays ?? DEFAULT_CAMP_LIMITS.maxRunDays,
-      maxCampsPerSeason: options.camps.maxCampsPerSeason ?? DEFAULT_CAMP_LIMITS.maxCampsPerSeason,
-      maxDaysPerSeason: options.camps.maxDaysPerSeason,
-    },
-    seasonOf: options.seasonOf,
-  };
+  const campContext: CampContext = { limits: options.camps, season: options.season };
   const gainsOver = (rows: WithSkills<E>[], spanDays: number) =>
     cleanedGains(rows as unknown as SkilledEntry<K>[], skillNames, spanDays, options.cleaning, campContext);
 

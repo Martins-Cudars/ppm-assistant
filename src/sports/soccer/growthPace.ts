@@ -17,6 +17,7 @@ import { smoothedOrSeasonGains, smoothedSeasonGains } from "@/base/relativeSkill
 import { createOrGrowthModel } from "@/base/orGrowth";
 import { soccerPlayerProfile } from "@/sports/soccer/playerProfile";
 import { SoccerSkills } from "@/sports/soccer/classes/SoccerPlayer";
+import { DEFAULT_CAMP_LIMITS } from "@/base/gainCleaning";
 import {
   GrowthConfig,
   GrowthPace as SharedGrowthPace,
@@ -32,18 +33,14 @@ export const PACE_MIN_SPAN_DAYS = 28;
 export const PACE_PROVISIONAL_MIN_DAYS = 14;
 
 /**
- * Camps: the game allows 2 x 7 = 14 camp days a season (the user's rule), and
+ * Camps: the game allows 2 x 7 = 14 camp days a season (the user's rule,
+ * DEFAULT_CAMP_LIMITS, which caps both the camps detected and the allowance), and
  * the history agrees - runs of 7 or 14 days, mostly 14 per player-season, at
  * 2.0x a normal day (p25-p75 1.93-2.11), used up to 21-22. As in hockey.
  */
-export const CAMP_MAX_DAYS_PER_SEASON = 14;
 export const CAMP_DAY_EXTRA = 1.0;
 export const CAMP_UNTIL_AGE = 22;
 export const CAMP_LOOKBACK_DAYS = 112;
-/** The longest one camp can be (the user's rule: 1-7 days). */
-export const CAMP_MAX_RUN_DAYS = 7;
-/** Camps a season at most (the user's rule). */
-export const CAMP_MAX_PER_SEASON = 2;
 
 /**
  * The squad's own decline from 24 on, as a share of its gain at 23 (from the
@@ -193,9 +190,7 @@ export const soccerGrowthConfig: GrowthConfig<SoccerSkills> = {
     provisionalMinDays: PACE_PROVISIONAL_MIN_DAYS,
   },
   camps: {
-    maxDaysPerSeason: CAMP_MAX_DAYS_PER_SEASON,
-    maxRunDays: CAMP_MAX_RUN_DAYS,
-    maxCampsPerSeason: CAMP_MAX_PER_SEASON,
+    ...DEFAULT_CAMP_LIMITS,
     dayExtra: CAMP_DAY_EXTRA,
     untilAge: CAMP_UNTIL_AGE,
     lookbackDays: CAMP_LOOKBACK_DAYS,

@@ -652,9 +652,9 @@ check("hockey runs on the top-5% line: its smoothed rate, its XP, the re-measure
   if (!(smoothed[26] > row(27).skill - row(26).skill)) throw new Error("26 not smoothed");
   near(hockeyTopExpAt(28), row(28).exp, "XP at 28");
   eq(hockeyAgePaceFactor(21.9), 1.0, "21");
-  eq(hockeyAgePaceFactor(22), 0.95, "22");
-  eq(hockeyAgePaceFactor(26), 0.99, "25-27");
-  eq(hockeyAgePaceFactor(30), 0.91, "28+");
+  eq(hockeyAgePaceFactor(22), 0.98, "22");
+  eq(hockeyAgePaceFactor(26), 1.02, "25-27");
+  eq(hockeyAgePaceFactor(30), 0.94, "28+");
 });
 
 console.log(failures === 0 ? "\nALL PASS" : `\n${failures} FAILURE(S)`);

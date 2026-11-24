@@ -21,6 +21,7 @@ import { smoothedOrSeasonGains, smoothedSeasonGains } from "@/base/relativeSkill
 import { createOrGrowthModel } from "@/base/orGrowth";
 import { hockeyPlayerProfile } from "@/sports/hockey/playerProfile";
 import { HockeySkills } from "@/sports/hockey/classes/HockeyPlayer";
+import { DEFAULT_CAMP_LIMITS } from "@/base/gainCleaning";
 import {
   GrowthConfig,
   GrowthPace as SharedGrowthPace,
@@ -61,22 +62,18 @@ export const PACE_PROVISIONAL_MIN_DAYS = 14;
  * The camp allowance projections add back. Pace skips camp days so it
  * describes normal training, but camps aren't windfalls: the game lets a team
  * send ~20 players twice a season, at most 14 camp days per player per 112-day
- * season. Leaving them out of projections made campers' @25 ~10% too low.
+ * season - the game's camp limits, DEFAULT_CAMP_LIMITS (2 camps of up to 7
+ * days), which cap both the camps detected and the allowance. Leaving them out of projections made campers' @25 ~10% too low.
  *
  * From the Aug 2026 backup: a camp day gains 1.98x a normal day (median over
  * 466 camp days), so each one adds about one extra day of training; blocks
  * started Jul 13, Nov 2, Feb 23 and Jun 13 - one per season; and all 21
  * players seen at camp were 15.9-21.9, none 22 or older.
  */
-export const CAMP_MAX_DAYS_PER_SEASON = 14;
 export const CAMP_DAY_EXTRA = 1.0;
 export const CAMP_UNTIL_AGE = 22;
 /** How far back a player's own camp record is read: one season. */
 export const CAMP_LOOKBACK_DAYS = 112;
-/** The longest one camp can be (the user's rule: 1-7 days). */
-export const CAMP_MAX_RUN_DAYS = 7;
-/** Camps a season at most (the user's rule). */
-export const CAMP_MAX_PER_SEASON = 2;
 
 /**
  * How fast players train at each age, relative to ages 16-21, at the user's
@@ -84,9 +81,11 @@ export const CAMP_MAX_PER_SEASON = 2;
  * line's own slowdown.
  *
  * Re-measured 2026-11-24 with camps on squad-overview (whole-number) days
- * skipped too (src/base/gainCleaning.ts), the same backup and windows: base
- * pace 57% at <=21, then 0.95 / 0.99 / 0.91 (11 / 11 / 3 players). Before
- * that change they read 0.96 / 0.96 / 0.88 at 59%.
+ * and across changes of capture type skipped too, borderline camp days
+ * bridged, and long flat whole-number stretches skipped as no training
+ * (src/base/gainCleaning.ts), the same backup and windows: base pace 55% at
+ * <=21, then 0.98 / 1.02 / 0.94 (11 / 11 / 3 players). Before that change they
+ * read 0.96 / 0.96 / 0.88 at 59%.
  *
  * Measured 2026-11-23 against the smoothed growth rate of the top-5% line
  * (smoothedSeasonGains of the global relative-skill reference), on the
@@ -131,9 +130,9 @@ export const CAMP_MAX_PER_SEASON = 2;
  */
 export const AGE_PACE_FACTORS: readonly { fromAge: number; factor: number }[] = [
   { fromAge: 0, factor: 1.0 },
-  { fromAge: 22, factor: 0.95 },
-  { fromAge: 25, factor: 0.99 },
-  { fromAge: 28, factor: 0.91 },
+  { fromAge: 22, factor: 0.98 },
+  { fromAge: 25, factor: 1.02 },
+  { fromAge: 28, factor: 0.94 },
 ];
 
 /**
@@ -180,9 +179,7 @@ export const hockeyGrowthConfig: GrowthConfig<HockeySkills> = {
     provisionalMinDays: PACE_PROVISIONAL_MIN_DAYS,
   },
   camps: {
-    maxDaysPerSeason: CAMP_MAX_DAYS_PER_SEASON,
-    maxRunDays: CAMP_MAX_RUN_DAYS,
-    maxCampsPerSeason: CAMP_MAX_PER_SEASON,
+    ...DEFAULT_CAMP_LIMITS,
     dayExtra: CAMP_DAY_EXTRA,
     untilAge: CAMP_UNTIL_AGE,
     lookbackDays: CAMP_LOOKBACK_DAYS,
@@ -224,16 +221,16 @@ export const OR_SMOOTHED_SEASON_GAINS = smoothedOrSeasonGains(relativeOrReferenc
 /**
  * The OR pace's age factors, the same bands as AGE_PACE_FACTORS. Measured
  * 2026-11-24 with scripts/measure-age-factors.ts METRIC=or on the 2026-11-22
- * backup, the same 56-day windows since 2025-12-01, camps on whole-number
- * days skipped (OR pace 69% at <=21): 1.00 / 0.95 / 0.95 / 0.79 (27 / 11 /
+ * backup, the same 56-day windows since 2025-12-01, with the 2026-11-24
+ * cleaning (OR pace 69% at <=21): 1.00 / 0.96 / 0.96 / 0.80 (27 / 11 /
  * 11 / 3 players; 1.00 / 0.94 / 0.94 / 0.78 at 70% before that change).
  * Close to the skill factors up to 27; 28+ rests on 3 players.
  */
 export const OR_AGE_PACE_FACTORS: readonly { fromAge: number; factor: number }[] = [
   { fromAge: 0, factor: 1.0 },
-  { fromAge: 22, factor: 0.95 },
-  { fromAge: 25, factor: 0.95 },
-  { fromAge: 28, factor: 0.79 },
+  { fromAge: 22, factor: 0.96 },
+  { fromAge: 25, factor: 0.96 },
+  { fromAge: 28, factor: 0.80 },
 ];
 
 export const { measureOrPace, projectOr, orProjectionPoints, orExpectedSeasonGain, orAgePaceFactor } =

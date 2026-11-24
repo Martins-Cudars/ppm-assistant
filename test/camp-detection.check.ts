@@ -11,7 +11,15 @@
  * ~1,000-1,150 at 20. All history here is synthetic.
  */
 
-import { CampContext, CampLimits, cleanedGains } from "@/base/gainCleaning";
+import {
+  CampContext,
+  CampLimits,
+  DEFAULT_CAMP_LIMITS,
+  SeasonClock,
+  cleanedGains,
+  seasonClock,
+  seasonOfDate,
+} from "@/base/gainCleaning";
 import * as hockey from "@/sports/hockey/growthPace";
 import * as basketball from "@/sports/basketball/growthModel";
 import { HockeySkills } from "@/sports/hockey/classes/HockeyPlayer";
@@ -54,8 +62,11 @@ interface Synthetic {
   days: number;
   /** One trained skill a day, in this order, with its normal daily gain. */
   rotation: [Skill, number][];
-  /** Days ago that are camp days (double gain). */
+  /** Days ago that are camp days (double gain, or campFactor). */
   camp?: (daysAgo: number) => boolean;
+  campFactor?: number;
+  /** Each day's gain as a multiple of normal, instead of `camp`. */
+  factor?: (daysAgo: number) => number;
   /** Days ago kept as decimal training-progress days; the rest are whole-number squad-overview days. */
   decimal?: (daysAgo: number) => boolean;
   /** Days ago with no capture (the squad overview not opened). */
@@ -82,7 +93,8 @@ function synthetic(options: Synthetic) {
     }
     const [skill, gain] = options.rotation[daysAgo % options.rotation.length];
     const spread = options.noise ? 1 + options.noise * (2 * next() - 1) : 1;
-    skills[skill] -= gain * spread * (options.camp?.(daysAgo) ? 2 : 1);
+    const multiple = options.factor?.(daysAgo) ?? (options.camp?.(daysAgo) ? (options.campFactor ?? 2) : 1);
+    skills[skill] -= gain * spread * multiple;
   }
   return rows.reverse();
 }
@@ -94,10 +106,15 @@ const between = (from: number, to: number) => (daysAgo: number) => daysAgo >= fr
 
 const HOCKEY: CampLimits = { maxRunDays: 7, maxCampsPerSeason: 2, maxDaysPerSeason: 14 };
 const BASKETBALL: CampLimits = { maxRunDays: 5, maxCampsPerSeason: 2, maxDaysPerSeason: 10 };
-/** A season start `daysAgo` days ago: earlier dates are season 0, from then on season 1. */
-const seasonStart = (daysAgo: number) => (date: string) => (date < iso(daysAgo) ? 0 : 1);
-const skipped = (rows: ReturnType<typeof synthetic>, context: CampContext) =>
-  cleanedGains(rows, SKILLS, 56, {}, context).skippedCampDays;
+/** The season clock of a season that began `daysAgo` days ago (that day is its day 1). */
+const seasonStart = (daysAgo: number, daysPerSeason = 112): SeasonClock => ({
+  today: iso(0),
+  seasonDay: daysAgo + 1,
+  daysPerSeason,
+});
+const cleaned = (rows: ReturnType<typeof synthetic>, context: CampContext) =>
+  cleanedGains(rows, SKILLS, 56, {}, context);
+const skipped = (rows: ReturnType<typeof synthetic>, context: CampContext) => cleaned(rows, context).skippedCampDays;
 
 // --- The reported player ------------------------------------------------------------
 
@@ -141,7 +158,7 @@ const WHOLE = { days: 56, rotation: HIS_ROTATION, missing: (daysAgo: number) => 
 
 check("whole-number days: a 7-day camp is found and skipped", () => {
   const rows = synthetic({ ...WHOLE, camp: between(20, 26) });
-  within(skipped(rows, { limits: HOCKEY, seasonOf: seasonStart(40) }), 6, 9, "camp days");
+  within(skipped(rows, { limits: HOCKEY, season: seasonStart(40) }), 6, 9, "camp days");
 });
 
 check("whole-number noise is not a camp: +-20% daily gains (his log varies ~5%), gaps, many seeds", () => {
@@ -171,6 +188,42 @@ check("whole-number days: no gain for a week is no training, not a slow normal r
   eq(skipped(shifted, { limits: HOCKEY }), 0);
 });
 
+check("whole-number days: two 7-day camps at 1.8x in one window are both found", () => {
+  // The rate outside one camp would include the other; the normal rate leaves both out.
+  const rows = synthetic({ ...WHOLE, camp: (d) => between(8, 14)(d) || between(36, 42)(d), campFactor: 1.8 });
+  within(skipped(rows, { limits: HOCKEY, season: seasonStart(50) }), 11, 16, "both camps");
+});
+
+check("a camp across the change from decimal to whole-number days is one camp", () => {
+  // 3 decimal camp days, then 4 on whole-number days (21-27 days ago; decimal up to 24 days ago).
+  const decimalTo = (from: number) => (daysAgo: number) => daysAgo >= from;
+  const threeFour = synthetic({ ...WHOLE, missing: undefined, decimal: decimalTo(25), camp: (d) => between(21, 27)(d) || between(5, 11)(d) });
+  within(skipped(threeFour, { limits: HOCKEY, season: seasonStart(50) }), 12, 15, "3 + 4 and a second 7-day camp: two camps");
+  // A 7-day camp split 4 / 3 is one run, not two camps: with another 7-day
+  // camp in the season, both stand (two short runs and the camp would be three).
+  const fourFour = synthetic({
+    ...WHOLE,
+    missing: undefined,
+    decimal: decimalTo(26),
+    camp: (d) => between(23, 29)(d) || between(5, 11)(d),
+  });
+  within(skipped(fourFour, { limits: HOCKEY, season: seasonStart(50) }), 12, 15, "4 + 3 and a second camp");
+  // An 8-day camp split 4 / 4 is one run of 8 (7 + 1), found across the change.
+  const eight = synthetic({ ...WHOLE, missing: undefined, decimal: decimalTo(26), camp: between(22, 29) });
+  within(skipped(eight, { limits: HOCKEY, season: seasonStart(50) }), 6, 9, "4 + 4");
+});
+
+check("whole-number days: a flat stretch is no training, a slow trainer's quiet days are not", () => {
+  // 12 days with no change at all (injured), at his normal rate otherwise.
+  const injured = cleaned(synthetic({ ...WHOLE, factor: (d) => (between(30, 41)(d) ? 0 : 1) }), { limits: HOCKEY });
+  within(injured.skippedNoTrainingDays, 10, 13, "the injury skipped");
+  const slow: [Skill, number][] = [["defence", 0.35], ["passing", 0.3], ["aggression", 0.25], ["technical", 0.2]];
+  for (let seed = 1; seed <= 40; seed++) {
+    const rows = synthetic({ days: 56, rotation: slow, noise: 0.3, seed, missing: (d) => (d * seed) % 5 === 1 });
+    eq(cleaned(rows, { limits: HOCKEY }).skippedNoTrainingDays, 0, `slow trainer, seed ${seed}`);
+  }
+});
+
 // --- The game's camp limits ---------------------------------------------------------
 // On decimal days at an even daily gain, so detection is exact and only the
 // limits decide.
@@ -178,37 +231,59 @@ check("whole-number days: no gain for a week is no training, not a slow normal r
 const DECIMAL = { days: 56, rotation: [["defence", 1.4]] as [Skill, number][], decimal: () => true };
 
 check("limits: a 7-day camp stands", () => {
-  eq(skipped(synthetic({ ...DECIMAL, camp: between(20, 26) }), { limits: HOCKEY, seasonOf: seasonStart(50) }), 7);
+  eq(skipped(synthetic({ ...DECIMAL, camp: between(20, 26) }), { limits: HOCKEY, season: seasonStart(50) }), 7);
 });
 
 check("limits: an 8-day run is two camps (7 + 1) alone in its season, capped to 7 after a camp", () => {
   const alone = synthetic({ ...DECIMAL, camp: between(20, 27) });
-  eq(skipped(alone, { limits: HOCKEY, seasonOf: seasonStart(50) }), 8, "alone");
+  eq(skipped(alone, { limits: HOCKEY, season: seasonStart(50) }), 8, "alone");
   const afterCamp = synthetic({ ...DECIMAL, camp: (d) => between(5, 11)(d) || between(25, 32)(d) });
-  eq(skipped(afterCamp, { limits: HOCKEY, seasonOf: seasonStart(50) }), 14, "7 + 7 of the 8");
+  eq(skipped(afterCamp, { limits: HOCKEY, season: seasonStart(50) }), 14, "7 + 7 of the 8");
 });
 
 check("limits: a third camp in one season is dropped, not when a season start divides them", () => {
   const three = synthetic({ ...DECIMAL, camp: (d) => between(5, 9)(d) || between(20, 24)(d) || between(35, 39)(d) });
-  eq(skipped(three, { limits: HOCKEY, seasonOf: seasonStart(55) }), 10, "two of three");
-  eq(skipped(three, { limits: HOCKEY, seasonOf: seasonStart(15) }), 15, "split by a season start");
+  eq(skipped(three, { limits: HOCKEY, season: seasonStart(55) }), 10, "two of three");
+  eq(skipped(three, { limits: HOCKEY, season: seasonStart(15) }), 15, "split by a season start");
 });
 
 check("limits: 14 back-to-back days are two camps; 16 keep 14", () => {
-  eq(skipped(synthetic({ ...DECIMAL, camp: between(20, 33) }), { limits: HOCKEY, seasonOf: seasonStart(50) }), 14);
-  eq(skipped(synthetic({ ...DECIMAL, camp: between(20, 35) }), { limits: HOCKEY, seasonOf: seasonStart(50) }), 14);
+  eq(skipped(synthetic({ ...DECIMAL, camp: between(20, 33) }), { limits: HOCKEY, season: seasonStart(50) }), 14);
+  eq(skipped(synthetic({ ...DECIMAL, camp: between(20, 35) }), { limits: HOCKEY, season: seasonStart(50) }), 14);
+});
+
+check("limits: a stretch cut down to fit must still be a camp", () => {
+  // 10 days a season: after a 7-day camp, 3 days are left - too few for a camp.
+  const rows = synthetic({ ...DECIMAL, camp: (d) => between(5, 11)(d) || between(25, 30)(d) });
+  eq(skipped(rows, { limits: { maxRunDays: 7, maxCampsPerSeason: 2, maxDaysPerSeason: 10 }, season: seasonStart(50) }), 7);
+});
+
+check("decimal days: a camp day just under the line between strong days stays in the run", () => {
+  // 14 camp days; two of them reach only 1.55x the normal day (97% of the 1.6x line).
+  const borderline = (d: number) => (d === 24 || d === 30 ? 1.55 : between(20, 33)(d) ? 2 : 1);
+  eq(skipped(synthetic({ ...DECIMAL, factor: borderline }), { limits: HOCKEY, season: seasonStart(50) }), 14);
+  // A day at 1.2x is a break: two runs of 6 and 7 (within the season's 2 camps, 13 days).
+  const broken = (d: number) => (d === 26 ? 1.2 : between(20, 33)(d) ? 2 : 1);
+  eq(skipped(synthetic({ ...DECIMAL, factor: broken }), { limits: HOCKEY, season: seasonStart(50) }), 13);
+});
+
+check("seasons from whole days: today's season day and date, whatever the time of day", () => {
+  const clock = seasonClock(16 + 42 / 112, 112);
+  eq([clock.today, clock.seasonDay], [iso(0), 42]);
+  eq([seasonOfDate(clock, iso(41)), seasonOfDate(clock, iso(42))], [0, -1], "day 1 is 41 days ago");
+  const morning = new Date(2026, 10, 25, 0, 30).getTime();
+  const evening = new Date(2026, 10, 25, 23, 30).getTime();
+  eq(seasonClock(16.375, 112, morning), seasonClock(16.375, 112, evening), "00:30 and 23:30");
+  eq(seasonClock(17, 112).seasonDay, 112, "the last day of a season");
 });
 
 check("limits, basketball (2 x 5 days): a 6-day run after a 5-day camp keeps 5; 12 days keep 10", () => {
   const afterCamp = synthetic({ ...DECIMAL, camp: (d) => between(5, 9)(d) || between(25, 30)(d) });
-  eq(skipped(afterCamp, { limits: BASKETBALL, seasonOf: seasonStart(50) }), 10, "5 + 5 of the 6");
-  eq(skipped(synthetic({ ...DECIMAL, camp: between(20, 31) }), { limits: BASKETBALL, seasonOf: seasonStart(50) }), 10);
-  eq(
-    [basketball.CAMP_MAX_RUN_DAYS, basketball.CAMP_MAX_PER_SEASON, basketball.CAMP_MAX_DAYS_PER_SEASON],
-    [5, 2, 10],
-    "basketball's limits, and its allowance"
-  );
-  eq([hockey.CAMP_MAX_RUN_DAYS, hockey.CAMP_MAX_PER_SEASON, hockey.CAMP_MAX_DAYS_PER_SEASON], [7, 2, 14], "hockey's");
+  eq(skipped(afterCamp, { limits: BASKETBALL, season: seasonStart(50) }), 10, "5 + 5 of the 6");
+  eq(skipped(synthetic({ ...DECIMAL, camp: between(20, 31) }), { limits: BASKETBALL, season: seasonStart(50) }), 10);
+  eq(basketball.CAMP_LIMITS, BASKETBALL, "basketball's limits, and its allowance");
+  eq(DEFAULT_CAMP_LIMITS, HOCKEY, "hockey's and soccer's");
+  eq(hockey.hockeyGrowthConfig.camps.maxDaysPerSeason, 14, "hockey's allowance: 2 x 7");
 });
 
 console.log(failures === 0 ? "\nALL PASS" : `\n${failures} FAILURE(S)`);

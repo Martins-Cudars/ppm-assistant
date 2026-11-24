@@ -25,7 +25,7 @@ import { calculateBasketballPositions } from "@/sports/basketball/calculations/p
 import { positionSettings } from "@/sports/basketball/settings";
 import { basketballPlayerProfile } from "@/sports/basketball/playerProfile";
 import { calculateSkillWithExp } from "@/base/calculations";
-import { daysBetween, measureSkilledWindow } from "@/base/gainCleaning";
+import { CampLimits, daysBetween, measureSkilledWindow, seasonClock } from "@/base/gainCleaning";
 import { createOrModel } from "@/base/orGrowth";
 import { smoothedOrSeasonGains, smoothedSeasonGains } from "@/base/relativeSkillFit";
 import { relativeOrReference, relativeSkillReference } from "@/sports/basketball/relativeSkillReference";
@@ -71,7 +71,6 @@ export const PACE_PROVISIONAL_MIN_DAYS = 7;
  * every ~70 days, i.e. once per 70-day season. A camp day gains 2.0x a normal
  * day. Players were sent up to age 24 (a handful of days at 25).
  */
-export const CAMP_MAX_DAYS_PER_SEASON = 10;
 export const CAMP_DAY_EXTRA = 1.0;
 export const CAMP_UNTIL_AGE = 25;
 /**
@@ -80,21 +79,17 @@ export const CAMP_UNTIL_AGE = 25;
  * windows can then both fall inside, which the 10-day cap absorbs.
  */
 export const CAMP_LOOKBACK_DAYS = 84;
-/** The longest one camp can be (the user's rule: 1-5 days). */
-export const CAMP_MAX_RUN_DAYS = 5;
-/** Camps a season at most (the user's rule). */
-export const CAMP_MAX_PER_SEASON = 2;
+/**
+ * The game's camp limits (the user's rule): a camp lasts 1-5 days, 2 a
+ * season, so 10 days - which caps both the camps detected and the allowance.
+ */
+export const CAMP_LIMITS: CampLimits = { maxRunDays: 5, maxCampsPerSeason: 2, maxDaysPerSeason: 10 };
 
 /** The pace window, its minimum and the camp record, shared by the skill and OR paces. */
 const SKILLED_WINDOW = {
   windowDays: PACE_WINDOW_DAYS,
   provisionalMinDays: PACE_PROVISIONAL_MIN_DAYS,
-  camps: {
-    maxDaysPerSeason: CAMP_MAX_DAYS_PER_SEASON,
-    maxRunDays: CAMP_MAX_RUN_DAYS,
-    maxCampsPerSeason: CAMP_MAX_PER_SEASON,
-    lookbackDays: CAMP_LOOKBACK_DAYS,
-  },
+  camps: { ...CAMP_LIMITS, lookbackDays: CAMP_LOOKBACK_DAYS },
   cleaning: CLEANING,
 };
 
@@ -235,8 +230,7 @@ export function measureBasketballPace(
 ): BasketballPace | null {
   const measured = measureSkilledWindow(entries, BASKETBALL_SKILLS, {
     ...SKILLED_WINDOW,
-    // The player ages at each season start, so his whole age is the season.
-    seasonOf: (date) => Math.floor(entryAge(date, currentExactAge, today)),
+    season: seasonClock(currentExactAge, DAYS_PER_SEASON, today),
   });
   if (!measured) return null;
   const { usable, first, last, spanDays, cleaned, campDaysPerSeason, campDaysAssumed } = measured;
@@ -393,6 +387,7 @@ export function basketballOrModel(today: number = Date.now()) {
     adjustedGainBetween: (fromAge, toAge, campDays) =>
       adjustedRiseBetween((age) => orRateAt(age) ?? 0, orFactor, fromAge, toAge, campDays),
     maxAge: REFERENCE_LAST_AGE + 1,
+    today,
   });
 }
 

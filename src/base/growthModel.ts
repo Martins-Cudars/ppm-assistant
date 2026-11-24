@@ -26,7 +26,13 @@
 
 import { calculatePositions } from "@/classes/playerCalculations";
 import { calculateSkillWithExp } from "@/base/calculations";
-import { CleaningOptions, daysBetween, measureSkilledWindow } from "@/base/gainCleaning";
+import {
+  CampRecordOptions,
+  CleaningOptions,
+  daysBetween,
+  measureSkilledWindow,
+  seasonClock,
+} from "@/base/gainCleaning";
 import { SkillHistoryEntry } from "@/types/SkillHistory";
 
 type Skills = Record<string, number>;
@@ -70,18 +76,11 @@ export interface GrowthConfig<TSkills extends Skills> {
     /** Measured days for a provisional pace. */
     provisionalMinDays: number;
   };
-  camps: {
-    /** Camp days a season at most: caps both the camps detected and the allowance. */
-    maxDaysPerSeason: number;
-    /** The longest one camp can be (default 7). */
-    maxRunDays?: number;
-    /** Camps a season at most (default 2). */
-    maxCampsPerSeason?: number;
+  /** The game's camp limits (DEFAULT_CAMP_LIMITS for hockey and soccer), the camp record and the allowance. */
+  camps: CampRecordOptions & {
     /** What a camp day adds on top of a normal day (2x training -> 1.0). */
     dayExtra: number;
     untilAge: number;
-    /** How far back a player's own camp record is read. */
-    lookbackDays: number;
   };
   /** Typical XP as a share of the table's `exp`, by age - the rate future XP is projected at. */
   xpShares: readonly { fromAge: number; share: number }[];
@@ -296,8 +295,7 @@ export function createGrowthModel<TSkills extends Skills>(config: GrowthConfig<T
       provisionalMinDays: config.pace.provisionalMinDays,
       camps: config.camps,
       cleaning: config.cleaning,
-      // The player ages at each season start, so his whole age is the season.
-      seasonOf: (date) => Math.floor(historyEntryAge({ date }, currentExactAge)),
+      season: seasonClock(currentExactAge, config.daysPerSeason),
     });
     if (!measured) return null;
     const { first, last, spanDays, cleaned, campDaysPerSeason, campDaysAssumed } = measured;

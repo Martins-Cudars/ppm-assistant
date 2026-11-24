@@ -108,33 +108,56 @@ When nobody is logged in, PPM shows a shared demo team, "Public account": basket
 >   his Oct 5-16 camp was never judged: it stayed in the pace, and the projection then
 >   added the 14-day camp allowance on top. His normal days run about 1.35 OR a day (his
 >   November log), which is ~75%.
-> - **The rule now** (`cleanedGains()`, `coarseCampRuns()`, `limitCamps()` in
->   `src/base/gainCleaning.ts`): steps of 1-3 days between two whole-number captures are
->   judged as a stretch. The normal rate is the window's week or more of decimal days if it
->   has them, else its other whole-number steps (leaving out 4+-day stretches with no gain:
->   no training). A camp is a 4+-day stretch over 1.6× that rate (less 1 point of
->   rounding) and at least 4 points above it; of those, the one with the most gain above
->   normal less 0.4 of a normal day (at least a point) per day. No-training days are still
->   judged only on decimal days.
+> - **The rule now** (`cleanedGains()`, `stretchCampRuns()`, `limitCamps()` in
+>   `src/base/gainCleaning.ts`, revised after review the same day):
+>   - Decimal days keep the day-by-day test (4+ days each over 1.6× the normal day), and a
+>     run now bridges one day that reaches 90% of the line between strong days: a hockey
+>     player's Nov 2025 camp gained 2.25 on two days against a 2.256 line and was read as
+>     6 + 5 days (83% Pace for a 56-day window ending Dec 5, now 78%).
+>   - Every other step of 1-3 days is judged as a stretch: whole-number days, the step
+>     between a decimal and a whole-number capture, and a daily run's days, so a camp that
+>     crosses a change of capture type is one stretch (a stretch needs at least one step
+>     that isn't decimal on both ends). Runs that touch are joined.
+>   - The normal rate is robust to camps: the window's short steps in 4-day blocks (no-gain
+>     blocks left out), pooled over the blocks between the 10th and 70th percentile by rate.
+>     Two 7-day camps in a window don't lift it.
+>   - A stretch is a camp at 4+ days over 1.5× that rate once rounding is taken off, and,
+>     with a whole-number end, at least 4 points above it; of those, the one with the most
+>     gain above normal less 0.4 of a normal day (at least a point) per day. Rounding is
+>     0.25 of a point per skill that changed, per whole-number end (a floor's error has a
+>     mean of 0 and an sd of 0.41 a skill with both ends whole). The review asked for 0.5
+>     per end per skill, the worst case; on synthetic whole-number days that hid a 7-day 2×
+>     camp, whose floors already read low.
+> - **No training on whole-number days** (new): every skill unchanged for at least 4 days
+>   and as long as the normal rate needs to gain 4 points (at 0.3 a day, 14 days), so a
+>   slow trainer's quiet days between +1 ticks stay in. Marks Valnis (hockey) had a 12-day
+>   injury on squad-overview days: with the camp skipped but the injury kept he read 51%;
+>   now 72% (his November rate alone is ~70%). The 50% rule applies to both kinds.
 > - **The game's camp limits (from the user):** a camp lasts 1-7 days (basketball 1-5),
->   at most 2 a season, usually at the end of the season. Every detected run, decimal or
->   whole-number, is held to them: it is cut at season starts (the player's whole age
->   changes there); each season keeps at most 2 camps and 14 days (basketball 10), one camp
->   per run first, strongest first, then the camps left extend longer runs. A run of n days
->   counts as ceil(n ÷ 7) camps, as camps are held back to back: the backup has soccer's
->   14-day run (Aug 25-Sep 7) wholly inside one season, hockey's June 14 across a season
->   start, and basketball's 10-day windows. So an 8-day run alone is 7 + 1; after a 7-day
->   camp that season it keeps 7; a third camp is dropped.
+>   at most 2 a season, usually at the end of the season. Every run is held to them: cut at
+>   season starts; each season keeps at most 2 camps and 14 days (basketball 10), one camp
+>   per run first, strongest first, then the camps left extend longer runs; a stretch cut
+>   down to fit must still pass the camp test, or it is dropped. A run of n days counts as
+>   ceil(n ÷ 7) camps, as camps are held back to back (the user accepted this): the backup
+>   has soccer's 14-day run (Aug 25-Sep 7) wholly inside one season, hockey's June 14
+>   across a season start, and basketball's 10-day windows. So an 8-day run alone is 7 +
+>   1; after a 7-day camp that season it keeps 7; a third camp is dropped. One limit,
+>   `campDaysInSeason()`, bounds both a stretch and a season.
+> - **Seasons from whole days** (`seasonClock()`, `seasonOfDate()`): today's local date
+>   and the game's season day, read back from the exact age as a whole number, so no time
+>   of day moves a season start. A stale season day still shifts it, as it shifts ages.
 > - **No age gate.** The 4-point floor drops the noise hits on slow trainers (a
 >   28-year-old hockey player, a 27-year-old basketball player at 0.25 a day); every
->   remaining hit on the backup is a real camp. The October hockey camp included players
->   who were 22-23 then, though `CAMP_UNTIL_AGE` (22) stops the allowance there.
-> - **Effect on the 2026-11-22 backup:** Pace changed for 19 of 48 hockey players, all of
->   them at the October camp (down 11-21 points, e.g. 95% → 76%), 9 of 29 basketball
->   players (down 3-10, the whole-number tail of the late-September camp), and none of 35
->   soccer players. The age factors were re-measured (see "Pace slows with age").
-> - **The camp allowance** already matched the limits: 14 = 2 × 7 (hockey, soccer), 10 =
->   2 × 5 (basketball). `maxDaysPerSeason` caps both.
+>   remaining camp hit on the backup is a real camp. The October hockey camp included
+>   players who were 22-23 then, though `CAMP_UNTIL_AGE` (22) stops the allowance there.
+> - **Effect on the 2026-11-22 backup** (Pace against 4.1.0): 20 of 48 hockey players (18 at the
+>   October camp, down 11-21 points, e.g. 95% → 78%; Valnis 73% → 72%, camp and injury
+>   both skipped; one up 63% → 75% from a 9-day flat stretch), 11 of 29 basketball players (the late-September camp's whole-number end,
+>   down 7-13; two up from flat stretches), 3 of 35 soccer players (all up, flat stretches
+>   of 8-21 days). The age factors were re-measured (see "Pace slows with age").
+> - **The camp allowance** already matched the limits: 14 = 2 × 7 (hockey, soccer:
+>   `DEFAULT_CAMP_LIMITS`), 10 = 2 × 5 (basketball: its `CAMP_LIMITS`). `maxDaysPerSeason`
+>   caps both. One type, `CampRecordOptions`, carries them everywhere.
 > - Checks: `test/camp-detection.check.ts`.
 
 > **Whole-number days can't be judged (all sports, 2026-10-01; camps since 2026-11-24, above).**
@@ -143,7 +166,7 @@ When nobody is logged in, PPM shows a shared demo team, "Public account": basket
 >   while still counting the gain when a number ticked up. That gives a pace up to ~1.8×
 >   too high.
 > - **The fix:** only a 1-day step between two decimal entries is judged for flat days
->   (and, until 2026-11-24, camps). A whole-number capture is recognised by its `source` (`PlayersList` /
+>   (since 2026-11-24 also long flat whole-number stretches) and, until 2026-11-24, camps. A whole-number capture is recognised by its `source` (`PlayersList` /
 >   `PlayerProfile`) plus integer skills. Everything else is kept and measured endpoint to
 >   endpoint.
 > - **Effect on the backup:** 19 hockey players, each with ~20 whole-number days since the
@@ -320,9 +343,9 @@ so the model leaves it inside the measured rate.
 > drawn on the charts is unchanged, so a 100% pace follows the smoothed rate, not the drawn
 > line exactly.
 >
-> **The factors against that rate:** hockey **1.00 / 0.95 / 0.99 / 0.91** since 2026-11-24,
-> with camps on whole-number days skipped too (base pace 57% at ≤21; OR 1.00 / 0.95 / 0.95 /
-> 0.79 at 69%; basketball's OR 22-24 band 0.81 → 0.80, the rest unchanged; soccer
+> **The factors against that rate:** hockey **1.00 / 0.98 / 1.02 / 0.94** since 2026-11-24,
+> with the 2026-11-24 cleaning (camps on whole-number days, bridged days, flat whole-number
+> stretches; base pace 55% at ≤21; OR 1.00 / 0.96 / 0.96 / 0.80 at 69%; basketball's OR 22-24 band 0.81 → 0.80, the rest unchanged; soccer
 > unchanged). Before that, hockey **1.00 / 0.96 / 0.96 / 0.88** (27 / 11 / 11 / 3
 > players, base pace 59% at ≤21); soccer, all history, **1.78 at 15, 1.23 at 16**, 1.00
 > from 17 (26 / 28 / 27 players). Soccer's junior factors now scale its rate instead; see
@@ -594,7 +617,7 @@ it does not recreate the chart. Axis, legend and tooltip say "OR" in OR mode.
 
   | Sport | Bands | Skill (base pace) | OR pace |
   |---|---|---|---|
-  | Hockey (since 2025-12-01) | ≤21 / 22 / 25 / 28 | 1.00 / 0.95 / 0.99 / 0.91 | **1.00 / 0.95 / 0.95 / 0.79** |
+  | Hockey (since 2025-12-01) | ≤21 / 22 / 25 / 28 | 1.00 / 0.98 / 1.02 / 0.94 | **1.00 / 0.96 / 0.96 / 0.80** |
   | Soccer (all history), junior rate | 15 / 16 / 17+ | 1.78 / 1.23 / 1.00 | **1.35 / 1.23 / 1.00** |
 
 - **Basketball** measures OR growth the same way (`basketballOrModel()`, the same

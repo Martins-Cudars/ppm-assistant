@@ -15,7 +15,7 @@
 import {
   AGE_PACE_FACTORS,
   BASKETBALL_REFERENCE_CURVE,
-  CAMP_MAX_DAYS_PER_SEASON,
+  CAMP_LIMITS,
   HEIGHT_STOP_AGE,
   SMOOTHED_SEASON_GAINS,
   agePaceFactor,
@@ -186,7 +186,7 @@ check("camp allowance: a camp in progress doesn't hide last season's, capped at 
   // Last season's full camp 75-80 days back, and 5 days into this season's.
   const entries = history(130, ["passing"], (i) => ((i >= 50 && i < 60) || i >= 126 ? 2 : 1));
   const pace = measureBasketballPace(entries, 18, flatCurve(1), TODAY)!;
-  eq(pace.campDaysPerSeason, CAMP_MAX_DAYS_PER_SEASON);
+  eq(pace.campDaysPerSeason, CAMP_LIMITS.maxDaysPerSeason);
   eq(pace.campDaysAssumed, false);
 });
 
