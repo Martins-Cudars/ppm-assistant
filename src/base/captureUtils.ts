@@ -2,9 +2,12 @@
  * Small helpers every sport's capture shares: ids, dates and number checks.
  */
 
-/** Today as "YYYY-MM-DD" in local time - the same convention as hockey's capture. */
-export function todayIsoDate(): string {
-  const now = new Date();
+/**
+ * Today as "YYYY-MM-DD" in local time - the same convention as hockey's
+ * capture. `now` (ms) reads another moment's local date.
+ */
+export function todayIsoDate(nowMs?: number): string {
+  const now = nowMs === undefined ? new Date() : new Date(nowMs);
   const month = String(now.getMonth() + 1).padStart(2, "0");
   const day = String(now.getDate()).padStart(2, "0");
   return `${now.getFullYear()}-${month}-${day}`;

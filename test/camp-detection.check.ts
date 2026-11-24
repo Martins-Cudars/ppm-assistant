@@ -67,6 +67,8 @@ interface Synthetic {
   campFactor?: number;
   /** Each day's gain as a multiple of normal, instead of `camp`. */
   factor?: (daysAgo: number) => number;
+  /** Train every skill of `rotation` every day, not one a day. */
+  everyDay?: boolean;
   /** Days ago kept as decimal training-progress days; the rest are whole-number squad-overview days. */
   decimal?: (daysAgo: number) => boolean;
   /** Days ago with no capture (the squad overview not opened). */
@@ -91,10 +93,10 @@ function synthetic(options: Synthetic) {
       ) as HockeySkills;
       rows.push({ id: `p:${date}`, playerId: "p", date, skills: stored, source: decimal ? "TrainingProgress" : "PlayersList", capturedAt: "" });
     }
-    const [skill, gain] = options.rotation[daysAgo % options.rotation.length];
     const spread = options.noise ? 1 + options.noise * (2 * next() - 1) : 1;
     const multiple = options.factor?.(daysAgo) ?? (options.camp?.(daysAgo) ? (options.campFactor ?? 2) : 1);
-    skills[skill] -= gain * spread * multiple;
+    const trained = options.everyDay ? options.rotation : [options.rotation[daysAgo % options.rotation.length]];
+    for (const [skill, gain] of trained) skills[skill] -= gain * spread * multiple;
   }
   return rows.reverse();
 }
@@ -275,6 +277,46 @@ check("seasons from whole days: today's season day and date, whatever the time o
   const evening = new Date(2026, 10, 25, 23, 30).getTime();
   eq(seasonClock(16.375, 112, morning), seasonClock(16.375, 112, evening), "00:30 and 23:30");
   eq(seasonClock(17, 112).seasonDay, 112, "the last day of a season");
+});
+
+check("whole to decimal: a normal 4-day stretch after the switch, 7 skills changing, is not a camp", () => {
+  // The last whole-number day floors 7 skills, so the stretch into decimal days
+  // reads up to ~6 points high; every fraction from .0 to .9 at the switch.
+  const all: [Skill, number][] = SKILLS.map((skill) => [skill, 0.2]);
+  for (let shift = 0; shift < 10; shift++) {
+    const final = Object.fromEntries(SKILLS.map((skill) => [skill, 100 + shift / 10])) as HockeySkills;
+    const rows = synthetic({ days: 30, rotation: all, everyDay: true, final, decimal: (d) => d < 10 });
+    eq(skipped(rows, { limits: HOCKEY }), 0, `fraction .${shift}`);
+  }
+});
+
+check("decimal days alone keep the day-by-day rule, gaps and all", () => {
+  // Every other day captured (2-day decimal steps), 8 days at 1.55x: under the
+  // 1.6x day line, over the 1.5x stretch line. Not a camp on decimal days.
+  const rows = synthetic({ ...DECIMAL, missing: (d) => d % 2 === 1, factor: (d) => (between(20, 27)(d) ? 1.55 : 1) });
+  eq(skipped(rows, { limits: HOCKEY }), 0);
+});
+
+check("the normal rate from 3 blocks is the middle one, not their pool", () => {
+  // 12 whole-number days in three 4-day blocks; the middle block is a camp.
+  const rows = synthetic({ days: 12, rotation: [["defence", 1.4]], camp: between(4, 7) });
+  eq(skipped(rows, { limits: HOCKEY }), 4);
+});
+
+check("a 1-day sliver of a camp across a season start is dropped, and doesn't use the new season's camp", () => {
+  // A 7-day camp 36-30 days ago, the season starting 30 days ago; a 9-day run later that season.
+  const rows = synthetic({ ...DECIMAL, camp: (d) => between(30, 36)(d) || between(6, 14)(d) });
+  eq(skipped(rows, { limits: HOCKEY, season: seasonStart(30) }), 6 + 9);
+});
+
+check("an injury reads the same whatever the capture mix", () => {
+  // 10 days without training, 41-32 days ago: all on whole-number days, or the
+  // first 6 on decimal days and the rest after the switch to whole numbers.
+  const injury = (d: number) => (between(32, 41)(d) ? 0 : 1);
+  const whole = cleaned(synthetic({ ...WHOLE, missing: undefined, factor: injury }), { limits: HOCKEY });
+  const mixed = cleaned(synthetic({ ...WHOLE, missing: undefined, factor: injury, decimal: (d) => d >= 36 }), { limits: HOCKEY });
+  within(whole.skippedNoTrainingDays, 9, 11, "whole numbers");
+  within(mixed.skippedNoTrainingDays, whole.skippedNoTrainingDays - 1, whole.skippedNoTrainingDays + 1, "decimal, then whole");
 });
 
 check("limits, basketball (2 x 5 days): a 6-day run after a 5-day camp keeps 5; 12 days keep 10", () => {

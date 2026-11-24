@@ -211,7 +211,7 @@ check("hockey: the OR projection applies the OR age factors (divided out, then e
   const underlying = 0.66 / hockey.orAgePaceFactor(23.25);
   const want = 2000 + underlying * (gains[23] * 0.5 * 0.96 + gains[24] * 0.96 + gains[25] * 0.96);
   near(hockey.projectOr(2000, age, pace, 26), want, "23.5 -> 26", 1e-6);
-  eq(hockey.OR_AGE_PACE_FACTORS.map((band) => band.factor), [1, 0.96, 0.96, 0.8], "factors");
+  eq(hockey.OR_AGE_PACE_FACTORS.map((band) => band.factor), [1, 0.96, 0.96, 0.79], "factors");
 });
 
 check("hockey: the chart points start at today's OR, rise, stop at 35; none without a pace or OR", () => {

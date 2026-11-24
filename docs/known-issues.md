@@ -93,6 +93,17 @@ opened via `chrome.runtime.getURL()` and shares `chrome-extension://<id>` with t
 it could open the database directly. The real reason is the content scripts, which run on the
 game's origin. The architecture is correct; the explanation would mislead the next reader.
 
+### Camp detection runs two detectors where one might do (possible simplification)
+
+`cleanedGains()` in `src/base/gainCleaning.ts` finds camps twice: a day-by-day test on decimal
+days (each day over 1.6x the median day, one borderline day bridged) and a stretch test over
+whole-number and mixed steps (`stretchCampRuns()`, against a pooled block rate, with a rounding
+allowance). Runs that touch are joined, then `limitCamps()` holds them to the game's limits.
+A review (2026-11-24) proposed one stretch detector for every capture type. Declined for now:
+the day-by-day rule and its per-skill baseline (basketball, soccer) are measured on years of
+history and back the age factors, and decimal days alone keep it. Worth revisiting if the two
+detectors disagree in practice, or once a test runner makes a backtest across both cheap.
+
 ## Resolved
 
 ### Dependabot / `pnpm audit` vulnerabilities in the build toolchain

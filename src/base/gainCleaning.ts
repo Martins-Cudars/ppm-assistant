@@ -4,6 +4,8 @@
  * not the sport's, and were measured on both (see docs/skill-history.md).
  */
 
+import { todayIsoDate } from "@/base/captureUtils";
+
 /** An entry that carries skills, for any sport's skill set. */
 export type SkilledEntry<K extends string> = {
   date: string;
@@ -62,18 +64,29 @@ export const CAMP_STRETCH_RATIO = 1.5;
  */
 export const COARSE_MIN_EXCESS_POINTS = 4;
 /**
- * What rounding can add to a stretch's gain, per skill that changed across it
- * and per whole-number end. Each such end floors that skill, losing a
- * fraction spread evenly over 0-1, so a skill's error has a mean of 0 and a
- * spread (sd) of 0.41 with both ends whole: 0.25 a skill an end is half a
- * point a skill, 1.2 sd for four trained skills. A full point a skill (the
- * worst case) hid a 7-day camp at 2x on synthetic whole-number days, whose
- * floors already read low. The stretch's rate must beat CAMP_STRETCH_RATIO
- * without it.
+ * What rounding can add to a stretch's gain, per skill that changed across
+ * it, by the kind of capture at its two ends. A whole-number end floors the
+ * skill, losing a fraction spread evenly over 0-1 (mean 0.5, sd 0.29):
+ *
+ * - whole to whole: the two losses cancel on average (mean 0, sd 0.41), so
+ *   0.25 an end - 1.2 sd for four trained skills. A full point a skill hid a
+ *   7-day 2x camp on synthetic whole-number days, whose floors read low.
+ * - whole to decimal: only the start is floored, so the stretch reads high by
+ *   0.5 a skill on average; ROUNDING_POINTS_WHOLE_TO_DECIMAL covers that and
+ *   most of its spread.
+ * - decimal to whole: reads low by 0.5 a skill; nothing to take off.
+ *
+ * The stretch must beat CAMP_STRETCH_RATIO, and its excess
+ * COARSE_MIN_EXCESS_POINTS, without it.
  */
 export const ROUNDING_POINTS_PER_SKILL_END = 0.25;
+export const ROUNDING_POINTS_WHOLE_TO_DECIMAL = 0.75;
+const roundingPerSkill = (fromWhole: boolean, toWhole: boolean) =>
+  fromWhole && toWhole ? 2 * ROUNDING_POINTS_PER_SKILL_END : fromWhole ? ROUNDING_POINTS_WHOLE_TO_DECIMAL : 0;
 /** The blocks by rate that normalDailyRate pools: from the 10th to the 70th percentile. */
 export const NORMAL_RATE_BLOCKS: readonly [number, number] = [0.1, 0.7];
+/** Fewer blocks than this can't be cut: normalDailyRate takes the middle one. */
+export const NORMAL_RATE_MIN_BLOCKS = 4;
 /**
  * Among the stretches that pass, the camp is the one with the most gain above
  * normal less this share of a normal day (at least a point) per day: a camp
@@ -139,9 +152,12 @@ export interface SeasonClock {
   daysPerSeason: number;
 }
 
-/** The season a date is in: 0 for today's, -1 for the one before, and so on. */
-export function seasonOfDate(clock: SeasonClock, isoDate: string): number {
-  return Math.floor((clock.seasonDay - 1 - daysBetween(isoDate, clock.today)) / clock.daysPerSeason);
+/**
+ * The season a date is in: 0 for today's, -1 for the one before, and so on.
+ * `daysEarlier` moves the date back that many days.
+ */
+export function seasonOfDate(clock: SeasonClock, isoDate: string, daysEarlier = 0): number {
+  return Math.floor((clock.seasonDay - 1 - daysBetween(isoDate, clock.today) - daysEarlier) / clock.daysPerSeason);
 }
 
 /**
@@ -153,11 +169,8 @@ export function seasonOfDate(clock: SeasonClock, isoDate: string): number {
  */
 export function seasonClock(currentExactAge: number, daysPerSeason: number, now: number = Date.now()): SeasonClock {
   const day = Math.round((currentExactAge - Math.floor(currentExactAge)) * daysPerSeason);
-  const date = new Date(now);
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const dayOfMonth = String(date.getDate()).padStart(2, "0");
   return {
-    today: `${date.getFullYear()}-${month}-${dayOfMonth}`,
+    today: todayIsoDate(now),
     seasonDay: day === 0 ? daysPerSeason : day,
     daysPerSeason,
   };
@@ -208,6 +221,8 @@ type Interval<K extends string> = {
   /** Whether the entry it starts from, and the one it ends on, are whole-number captures. */
   fromWhole: boolean;
   toWhole: boolean;
+  /** Every skill the same as whole numbers at both ends (floored where decimal). */
+  roundedUnchanged: boolean;
 };
 
 export interface CleaningOptions {
@@ -232,28 +247,37 @@ const medianOf = (values: number[]) => [...values].sort((a, b) => a - b)[Math.fl
 type BaseOf<K extends string> = (interval: Interval<K>) => number;
 
 /**
- * Whether consecutive steps still look like a camp: over CAMP_STRETCH_RATIO x
- * their normal gain once rounding is taken off, and - when an end is a
- * whole-number capture - at least COARSE_MIN_EXCESS_POINTS above normal.
- * Rounding is ROUNDING_POINTS_PER_SKILL_END for each skill that changed
- * across them, at each whole-number end.
+ * Whether a stretch looks like a camp, from its sums: over CAMP_STRETCH_RATIO
+ * x its normal gain once rounding is taken off (roundingPerSkill for each
+ * skill that changed across it), and - when an end is a whole-number capture
+ * - at least COARSE_MIN_EXCESS_POINTS above normal, less the half point a
+ * skill a whole-to-decimal stretch reads high on average.
  */
+function campTest(days: number, total: number, normal: number, changed: number, fromWhole: boolean, toWhole: boolean) {
+  if (days < CAMP_MIN_RUN_DAYS) return false;
+  if (total - roundingPerSkill(fromWhole, toWhole) * changed <= CAMP_STRETCH_RATIO * normal) return false;
+  const bias = fromWhole && !toWhole ? 0.5 * changed : 0;
+  return (!fromWhole && !toWhole) || total - bias - normal >= COARSE_MIN_EXCESS_POINTS;
+}
+
+/** campTest on consecutive steps, each judged against its own normal day. */
 function looksLikeCamp<K extends string>(
   stretch: Interval<K>[],
   baseOf: BaseOf<K>,
   skillNames: readonly K[]
 ): boolean {
-  const days = daysOf(stretch);
-  if (stretch.length === 0 || days < CAMP_MIN_RUN_DAYS) return false;
-  const total = totalOf(stretch);
-  const normal = stretch.reduce((sum, interval) => sum + baseOf(interval) * interval.days, 0);
-  const wholeEnds = (stretch[0].fromWhole ? 1 : 0) + (stretch[stretch.length - 1].toWhole ? 1 : 0);
+  if (stretch.length === 0) return false;
   const changed = skillNames.filter(
     (skill) => Math.abs(stretch.reduce((sum, interval) => sum + interval.gains[skill], 0)) >= 0.01
   ).length;
-  const rounding = ROUNDING_POINTS_PER_SKILL_END * changed * wholeEnds;
-  if (total - rounding <= CAMP_STRETCH_RATIO * normal) return false;
-  return wholeEnds === 0 || total - normal >= COARSE_MIN_EXCESS_POINTS;
+  return campTest(
+    daysOf(stretch),
+    totalOf(stretch),
+    stretch.reduce((sum, interval) => sum + baseOf(interval) * interval.days, 0),
+    changed,
+    stretch[0].fromWhole,
+    stretch[stretch.length - 1].toWhole
+  );
 }
 
 /**
@@ -263,9 +287,17 @@ function looksLikeCamp<K extends string>(
  * an injured soccer player's flat month made his ordinary days on return read
  * as a camp), and pooled over the middle blocks by rate. Camps fill at most
  * 14 of 56 days, a quarter of the blocks, which the top cut drops: two 7-day
- * camps don't lift it. 0 with fewer than 3 blocks.
+ * camps don't lift it. With fewer than NORMAL_RATE_MIN_BLOCKS blocks nothing
+ * can be cut, so it is the middle one of 3 (a camp block is the top one), and
+ * with fewer, `fallback` (the decimal days' median day, or 0). Steps between a
+ * decimal and a whole-number capture are left out: the floor loses that day's
+ * fractions (-2.4 for one soccer player).
  */
-function normalDailyRate<K extends string>(intervals: Interval<K>[], usable: (interval: Interval<K>) => boolean): number {
+function normalDailyRate<K extends string>(
+  intervals: Interval<K>[],
+  usable: (interval: Interval<K>) => boolean,
+  fallback: number
+): number {
   const blocks: { total: number; days: number }[] = [];
   let block: Interval<K>[] = [];
   for (const interval of intervals) {
@@ -279,12 +311,14 @@ function normalDailyRate<K extends string>(intervals: Interval<K>[], usable: (in
       block = [];
     }
   }
-  if (blocks.length < 3) return 0;
+  const rate = (block: { total: number; days: number }) => block.total / block.days;
+  // Too few blocks to cut: the middle one of 3, else the decimal days' median day.
+  if (blocks.length < NORMAL_RATE_MIN_BLOCKS) return blocks.length >= 3 ? medianOf(blocks.map(rate)) : fallback;
   // The middle blocks by rate, pooled: a median of whole-number blocks moves in
   // quarter-point steps (5 or 6 points in 4 days), so the rate is the pooled
   // gain of the blocks between NORMAL_RATE_BLOCKS, which leaves out the
   // fastest - where camps are - and the slowest.
-  const sorted = [...blocks].sort((a, b) => a.total / a.days - b.total / b.days);
+  const sorted = [...blocks].sort((a, b) => rate(a) - rate(b));
   const middle = sorted.slice(
     Math.floor(NORMAL_RATE_BLOCKS[0] * sorted.length),
     Math.max(Math.floor(NORMAL_RATE_BLOCKS[0] * sorted.length) + 1, Math.ceil(NORMAL_RATE_BLOCKS[1] * sorted.length))
@@ -295,10 +329,10 @@ function normalDailyRate<K extends string>(intervals: Interval<K>[], usable: (in
 /**
  * Camps judged as a stretch against the window's normal rate (`base`): over
  * the steps of up to COARSE_MAX_STEP_DAYS days, a day-by-day run's included.
- * A stretch must hold at least one step that can't be judged day by day - a
- * whole-number day, or the step between a decimal and a whole-number capture -
+ * A stretch must hold at least one step that touches a whole-number capture -
+ * a whole-number day, or the step between a decimal and a whole-number one -
  * so a camp that crosses a change in capture type is one stretch, and decimal
- * days alone keep the day-by-day rule.
+ * days alone (gaps included) keep the day-by-day rule.
  *
  * A camp is a stretch of up to `maxDays` days that looksLikeCamp; of those,
  * the one with the most gain above normal less COARSE_DAY_PENALTY of a normal
@@ -313,23 +347,33 @@ function stretchCampRuns<K extends string>(
 ): Interval<K>[][] {
   if (!(base > 0)) return [];
   const step = (interval: Interval<K>) => eligible(interval) && interval.days <= COARSE_MAX_STEP_DAYS;
-  const baseOf = () => base;
 
   const runs: Interval<K>[][] = [];
   const taken = new Set<Interval<K>>();
+  const sums = skillNames.map(() => 0);
   for (;;) {
     let best: { from: number; to: number; score: number } | null = null;
     for (let from = 0; from < intervals.length; from++) {
+      // Running sums while the stretch grows: days, gain, each skill's gain.
+      let days = 0;
+      let total = 0;
+      let touchesWhole = false;
+      sums.fill(0);
       for (let to = from; to < intervals.length; to++) {
         const interval = intervals[to];
         if (!step(interval) || taken.has(interval)) break;
-        const stretch = intervals.slice(from, to + 1);
-        const days = daysOf(stretch);
+        days += interval.days;
         if (days > maxDays) break;
-        if (stretch.every((i) => i.judgeable) || !looksLikeCamp(stretch, baseOf, skillNames)) continue;
+        total += interval.total;
+        touchesWhole ||= interval.fromWhole || interval.toWhole;
+        skillNames.forEach((skill, k) => (sums[k] += interval.gains[skill]));
+        // Decimal days alone keep the day-by-day rule.
+        if (!touchesWhole) continue;
+        const changed = sums.filter((sum) => Math.abs(sum) >= 0.01).length;
+        if (!campTest(days, total, base * days, changed, intervals[from].fromWhole, interval.toWhole)) continue;
         // Each day costs COARSE_DAY_PENALTY of a normal day, so a camp isn't
         // stretched over the normal days beside it.
-        const score = totalOf(stretch) - base * days - COARSE_DAY_PENALTY * Math.max(base, 1) * days;
+        const score = total - base * days - COARSE_DAY_PENALTY * Math.max(base, 1) * days;
         if (best === null || score > best.score) best = { from, to, score };
       }
     }
@@ -359,7 +403,8 @@ function stretchCampRuns<K extends string>(
  *   7; alone, all 8 (7 + 1); a third camp is dropped.
  * - A stretch kept shorter than its part must still looksLikeCamp, or it is
  *   dropped: 2 days left of a season's budget don't make a camp. A whole part
- *   stands as it is, even one cut short by a season start: its run passed.
+ *   needs CAMP_MIN_RUN_DAYS: a 1-3-day sliver cut off by a season start is
+ *   dropped, and doesn't count against the new season.
  */
 function limitCamps<K extends string>(
   runs: Interval<K>[][],
@@ -368,7 +413,10 @@ function limitCamps<K extends string>(
   limits: CampLimits,
   season: SeasonClock | undefined
 ): Interval<K>[][] {
-  const seasonOf = (interval: Interval<K>) => (season ? seasonOfDate(season, interval.toDate) : 0);
+  // A step's season is that of its middle day: a 3-day step ending on a
+  // season's first day trained two days of the season before.
+  const seasonOf = (interval: Interval<K>) =>
+    season ? seasonOfDate(season, interval.toDate, Math.floor(interval.days / 2)) : 0;
   const campsIn = (days: number) => Math.ceil(days / limits.maxRunDays);
   const seasonDays = campDaysInSeason(limits);
   const excess = (intervals: Interval<K>[]) =>
@@ -385,7 +433,12 @@ function limitCamps<K extends string>(
 
   // The strongest stretch of the part with at most maxDays days that is still a camp.
   const strongest = (part: Part, maxDays: number) => {
-    if (daysOf(part.intervals) <= maxDays) return part.intervals;
+    // A whole part: its run passed the camp test as a whole, so it needs the
+    // length a camp test asks for. A 1-3-day sliver cut off by a season start
+    // can't have it and is dropped. Testing a 4-day part's rate on its own
+    // dropped a real one: rounding on 4 whole-number days outweighs the
+    // margin (a hockey camp's 4 days before the Oct 12 season start).
+    if (daysOf(part.intervals) <= maxDays) return daysOf(part.intervals) >= CAMP_MIN_RUN_DAYS ? part.intervals : [];
     let kept: Interval<K>[] = [];
     let keptExcess = -Infinity;
     for (let from = 0; from < part.intervals.length; from++) {
@@ -491,6 +544,9 @@ export function cleanedGains<K extends string>(
     ) as Record<K, number>;
     const days = daysBetween(window[i - 1].date, window[i].date);
     const fromWhole = isWholeNumberCapture(window[i - 1]);
+    const roundedUnchanged = skillNames.every(
+      (skill) => Math.floor(window[i].skills[skill] ?? 0) === Math.floor(window[i - 1].skills[skill] ?? 0)
+    );
     const toWhole = isWholeNumberCapture(window[i]);
     intervals.push({
       toDate: window[i].date,
@@ -500,16 +556,32 @@ export function cleanedGains<K extends string>(
       judgeable: days === 1 && !fromWhole && !toWhole,
       fromWhole,
       toWhole,
+      roundedUnchanged,
     });
   }
 
   // "Daily" below always means judgeable: a 1-day step between decimal entries.
   const isDaily = (interval: Interval<K>) => interval.judgeable;
   const isFlat = (interval: Interval<K>) => isDaily(interval) && Math.abs(interval.total) < 0.01;
-  const unchanged = (interval: Interval<K>) => skillNames.every((skill) => Math.abs(interval.gains[skill]) < 0.01);
+  // No change in any skill, read by capture type: decimal days to the
+  // hundredth, a whole-number step exactly, and a step between the two as whole
+  // numbers - so an injury reads the same whatever the capture mix.
+  const mixed = (interval: Interval<K>) => interval.fromWhole !== interval.toWhole;
+  const unchanged = (interval: Interval<K>) =>
+    mixed(interval)
+      ? interval.roundedUnchanged
+      : skillNames.every((skill) => Math.abs(interval.gains[skill]) < 0.01);
 
   // The normal daily rate of the window's short steps, flat decimal days left out.
-  const normalRate = normalDailyRate(intervals, (interval) => !isFlat(interval));
+  const normalDays = intervals.filter((interval) => isDaily(interval) && !isFlat(interval));
+  // The normal daily rate of the window's short steps: flat decimal days and
+  // steps between a decimal and a whole-number capture left out; with too few
+  // blocks, the decimal days' median day when there is a week of them.
+  const normalRate = normalDailyRate(
+    intervals,
+    (interval) => !isFlat(interval) && !mixed(interval),
+    normalDays.length >= 7 ? medianOf(normalDays.map((interval) => interval.total)) : 0
+  );
 
   // No training: flat decimal days, and long flat whole-number stretches.
   const flat = new Set(intervals.filter(isFlat));
@@ -521,7 +593,8 @@ export function cleanedGains<K extends string>(
     still = [];
   };
   for (const interval of intervals) {
-    if (!isDaily(interval) && interval.days <= COARSE_MAX_STEP_DAYS && unchanged(interval)) still.push(interval);
+    const quiet = isDaily(interval) ? isFlat(interval) : interval.days <= COARSE_MAX_STEP_DAYS && unchanged(interval);
+    if (quiet) still.push(interval);
     else closeStill();
   }
   closeStill();
@@ -535,7 +608,7 @@ export function cleanedGains<K extends string>(
   // Camps, day by day on decimal days: runs of days well above the normal day.
   const trainedSkill = (interval: Interval<K>) =>
     skillNames.reduce((top, skill) => (interval.gains[skill] > interval.gains[top] ? skill : top));
-  const normal = intervals.filter((interval) => isDaily(interval) && !isFlat(interval));
+  const normal = normalDays;
   const base = new Map<Interval<K>, number>();
   const dailyRuns: Interval<K>[][] = [];
   if (normal.length > 0) {

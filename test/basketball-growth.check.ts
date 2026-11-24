@@ -158,7 +158,9 @@ check("age factors: 1.00 to 24, 0.84 from 25, carried past 27", () => {
 // --- Pace -----------------------------------------------------------------------
 
 check("pace: training at the reference reads 100%, camp days left out", () => {
-  const entries = history(56, ["passing", "technical"], (i) => (i >= 20 && i < 30 ? 2 : 1));
+  // At 18.5 his 70-day season began 34 days ago (day 35): the camp (days 22-31,
+  // 34-25 days ago) is inside it. Across the start, a 1-3-day sliver would stay.
+  const entries = history(56, ["passing", "technical"], (i) => (i >= 22 && i < 32 ? 2 : 1));
   const pace = measureBasketballPace(entries, 18.5, flatCurve(1), TODAY)!;
   near(pace.pace, 1, 1e-6);
   eq(pace.skippedCampDays, 10);
