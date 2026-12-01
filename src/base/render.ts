@@ -1,3 +1,4 @@
+import { ratingState, ratingStarsSvg } from "@/base/ratingStars";
 import { potentialGrade } from "@/base/utilities";
 import {
   LeagueLineStatus,
@@ -35,55 +36,9 @@ const renderComparison = (
     skillAdjusted = skill;
   }
 
-  let ratingPercentage;
-
   const ratingOuter = document.createElement("span");
-  const ratingInner = document.createElement("span");
-
   ratingOuter.classList.add("rating");
-  ratingInner.classList.add("rating__inner");
-
-  if (skillAdjusted < ratingSettings.low) {
-    ratingOuter.style.backgroundImage = `url(${chrome.runtime.getURL(
-      "icons/star-empty.svg"
-    )})`;
-    ratingInner.style.backgroundImage = `url(${chrome.runtime.getURL(
-      "icons/star-silver.svg"
-    )})`;
-    ratingPercentage = Math.min(
-      (skillAdjusted / ratingSettings.low) * 100,
-      100
-    );
-  } else if (skillAdjusted < ratingSettings.medium) {
-    ratingOuter.style.backgroundImage = `url(${chrome.runtime.getURL(
-      "icons/star-silver.svg"
-    )})`;
-    ratingInner.style.backgroundImage = `url(${chrome.runtime.getURL(
-      "icons/star-gold.svg"
-    )})`;
-    ratingPercentage = Math.min(
-      ((skillAdjusted - ratingSettings.low) /
-        (ratingSettings.medium - ratingSettings.low)) *
-        100,
-      100
-    );
-  } else if (skillAdjusted >= ratingSettings.medium) {
-    ratingOuter.style.backgroundImage = `url(${chrome.runtime.getURL(
-      "icons/star-gold.svg"
-    )})`;
-    ratingInner.style.backgroundImage = `url(${chrome.runtime.getURL(
-      "icons/star-diamond.svg"
-    )})`;
-    ratingPercentage = Math.min(
-      ((skillAdjusted - ratingSettings.medium) /
-        (ratingSettings.high - ratingSettings.medium)) *
-        100,
-      100
-    );
-  }
-
-  ratingInner.style.width = `${ratingPercentage}%`;
-  ratingOuter.appendChild(ratingInner);
+  ratingOuter.innerHTML = ratingStarsSvg(ratingState(skillAdjusted, ratingSettings));
 
   return ratingOuter;
 };
