@@ -224,8 +224,8 @@ export function parseBasketballPlayerFromTrainingRow(
     passing: parseNumber(playerQualities[2]?.textContent),
     technical: parseNumber(playerQualities[3]?.textContent),
     speed: parseNumber(playerQualities[4]?.textContent),
-    aggression: parseNumber(playerQualities[6]?.textContent),
-    jumping: parseNumber(playerQualities[5]?.textContent),
+    aggression: parseNumber(playerQualities[5]?.textContent),
+    jumping: parseNumber(playerQualities[6]?.textContent),
   };
 
   return createPlayer(
@@ -233,10 +233,13 @@ export function parseBasketballPlayerFromTrainingRow(
     {
       id: "training-row",
       name: "Training Player",
-      age: 0,
+      // Hidden leading cells put Vecums at td[4] and Aug (height) at td[7],
+      // the same offsets the squad list uses; the skills start at td[8].
+      // A hardcoded height rated every guard as a 200 cm forward.
+      age: parseNumber(playerColumns[4]?.textContent),
       careerLongitivity: 0,
       overallRating: 0,
-      height: 200,
+      height: parseNumber(playerColumns[7]?.textContent),
       averageTrainingRatio: 0,
     },
     skills,
