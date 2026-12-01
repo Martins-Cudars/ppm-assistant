@@ -50,7 +50,7 @@ check("at and above high: full diamond, capped at 100", () => {
 check("svg ids are unique per call and clip width follows percentage", () => {
   const a = ratingStarsSvg(ratingState(600, s));
   const b = ratingStarsSvg(ratingState(600, s));
-  const id = (x: string) => /id="(ppm-star-\d+-)silver"/.exec(x)![1];
+  const id = (x: string) => /id="(ppm-star-[a-z0-9]+-\d+-)silver"/.exec(x)![1];
   if (id(a) === id(b)) throw new Error("ids clash");
   if (!a.includes('<rect width="1250"')) throw new Error("clip width wrong");
   if (!a.includes("non-scaling-stroke")) throw new Error("stroke scales");

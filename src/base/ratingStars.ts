@@ -48,14 +48,19 @@ const STARS = 5;
 const CELL = 500;
 
 let instance = 0;
+// Per-load token so two copies of this bundle in one tab cannot share ids.
+const LOAD = Math.random().toString(36).slice(2, 7);
 
 const row = (tier: StarTier, gradientPrefix: string, clip?: string): string => {
+  // Only the outer row draws outlines; the clipped inner row is fill-only so the
+  // outline weight does not double or step where the partial fill stops.
+  const stroke = clip ? `stroke="none"` : `stroke="#0A0A0A" vector-effect="non-scaling-stroke"`;
   const fill = FILLS[tier] ? `url(#${gradientPrefix}${tier})` : "none";
   const stars = Array.from(
     { length: STARS },
     (_, i) =>
       `<path transform="translate(${i * CELL} 0)" d="${STAR_PATH}" fill="${fill}" ` +
-      `stroke="#0A0A0A" vector-effect="non-scaling-stroke"/>`
+      `${stroke}/>`
   ).join("");
   return clip ? `<g clip-path="url(#${clip})">${stars}</g>` : `<g>${stars}</g>`;
 };
@@ -63,12 +68,13 @@ const row = (tier: StarTier, gradientPrefix: string, clip?: string): string => {
 /**
  * One inline <svg> holding five stars: the outer tier everywhere, the inner tier
  * clipped to `percentage` percent of the row width. Sized by CSS (80x16 by default,
- * 40x8 in the lineup caption); the 1px outline does not scale with the viewBox, so
- * it stays a whole device-pixel-friendly line at any size and zoom.
+ * 40x8 in the lineup caption); the outline (0.75px, 0.5px in the lineup
+ * caption, set in CSS) uses non-scaling-stroke so it keeps the same CSS width at any
+ * viewBox scale; the browser draws it at device resolution.
  * Gradient and clip ids are unique per call so several rows can share a page.
  */
 export const ratingStarsSvg = (state: RatingState): string => {
-  const id = `ppm-star-${++instance}-`;
+  const id = `ppm-star-${LOAD}-${++instance}-`;
   const gradients = (["silver", "gold", "diamond"] as const)
     .filter((tier) => tier === state.outer || tier === state.inner)
     .map((tier) => {
