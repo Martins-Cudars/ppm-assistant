@@ -7,14 +7,22 @@
  * form - it matches the .kva span and returns the quality as the skill.
  */
 
-const KVA = '<span class="kva">';
+/** The opening tag of the .kva span: class list contains kva, other attributes allowed. */
+const KVA_SPAN = /<span\b[^>]*\sclass\s*=\s*["'](?:[^"']*\s)?kva(?:\s[^"']*)?["'][^>]*>/i;
 
-/** The skill: the first number in the cell's markup before the .kva span, tags (and the colours in their attributes) stripped. */
+/**
+ * The skill: the first run of digits in the cell's markup before the .kva span
+ * (or before the <br> when there is none), tags and the colours in their
+ * attributes stripped. Never the whole cell, which also holds the quality and
+ * the training ratio.
+ */
 export function readTrainingSkill(cell: { innerHTML: string } | undefined): number {
   const html = cell?.innerHTML ?? "";
-  const end = html.indexOf(KVA);
-  const before = (end === -1 ? html : html.slice(0, end)).replace(/<[^>]*>/g, "");
-  const parsed = parseInt(before.replace(/[^\d-]/g, ""));
+  const kva = html.search(KVA_SPAN);
+  const end = kva !== -1 ? kva : html.search(/<br\b/i);
+  if (end === -1) return 0;
+  const before = html.slice(0, end).replace(/<[^>]*>/g, "");
+  const parsed = parseInt(before.match(/-?\d+/)?.[0] ?? "");
   return Number.isNaN(parsed) ? 0 : parsed;
 }
 

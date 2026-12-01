@@ -37,7 +37,7 @@ const ROW_HTML =
 const row = () => stubRow(ROW_HTML);
 
 check("skills in column order, bare-text cells read as the skill not the quality", () => {
-  const p = parseSoccerPlayerFromTrainingRow(row(), 0, 1);
+  const p = parseSoccerPlayerFromTrainingRow(row(), 0, 1)!;
   eq(
     JSON.stringify(p.skills),
     JSON.stringify({ goalie: 28, defence: 208, midfield: 26, offence: 31, shooting: 104, passing: 104, technical: 104, speed: 104, heading: 104 }),
@@ -51,7 +51,7 @@ check("the bare-text skill cell no longer returns its .kva quality", () => {
 });
 
 check("qualities in .kva order", () => {
-  const p = parseSoccerPlayerFromTrainingRow(row(), 0, 1);
+  const p = parseSoccerPlayerFromTrainingRow(row(), 0, 1)!;
   eq(
     JSON.stringify(p.trainingQualities),
     JSON.stringify({ goalie: 69, defence: 79, midfield: 72, offence: 61, shooting: 88, passing: 90, technical: 71, speed: 71, heading: 88 }),
@@ -60,13 +60,13 @@ check("qualities in .kva order", () => {
 });
 
 check("age from Vecums (td[2]) and career longevity from KI (td[4])", () => {
-  const p = parseSoccerPlayerFromTrainingRow(row(), 0, 1);
+  const p = parseSoccerPlayerFromTrainingRow(row(), 0, 1)!;
   eq(p.age, 18, "age");
   eq(p.careerLongitivity, 6, "KI");
 });
 
 check("current position CD, quality 79, grade C+", () => {
-  const p = parseSoccerPlayerFromTrainingRow(row(), 0, 1);
+  const p = parseSoccerPlayerFromTrainingRow(row(), 0, 1)!;
   p.calculatePositions();
   p.calculatePositionTrainingQualities();
   const best = p.getBestPosition();
@@ -74,6 +74,12 @@ check("current position CD, quality 79, grade C+", () => {
   eq(best.name, "CD", "position");
   eq(q.totalTrainingQuality, 79, "quality");
   eq(potentialGrade(q.totalTrainingQuality).label, "C+", "grade");
+});
+
+check("separator and sub-header rows (no player link, no .kva) are not players", () => {
+  eq(parseSoccerPlayerFromTrainingRow(stubRow('<td colspan="16">-</td>'), 0, 1), null, "separator");
+  const noKva = ROW_HTML.replace(/<span class="kva">\d+<\/span>/g, "");
+  eq(parseSoccerPlayerFromTrainingRow(stubRow(noKva), 0, 1), null, "no qualities");
 });
 
 console.log(failures === 0 ? "ALL PASS" : `${failures} FAILED`);

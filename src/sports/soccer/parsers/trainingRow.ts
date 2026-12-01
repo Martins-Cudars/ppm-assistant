@@ -11,14 +11,19 @@ type CareerLongevity = 0 | 1 | 2 | 3 | 4 | 5 | 6;
  * Pos, Age, ScP, CL, then the nine skills (Goa Def Mid Off Sho Pas Tec Spe
  * Hea) each with its .kva quality, Tre, TreP. Experience is not on the page, so
  * it falls back to the age-based guess (it doesn't change the grade).
+ * Returns null for a row that is not a player.
  */
 export function parseSoccerPlayerFromTrainingRow(
   playerRow: HTMLTableRowElement,
   index: number,
   seasonDay: number
-): SoccerPlayer {
+): SoccerPlayer | null {
   const playerColumns = playerRow.querySelectorAll("td");
   const q = playerRow.querySelectorAll(".kva");
+  // Separator and sub-header rows have no player link and no qualities.
+  if (q.length === 0 || !playerColumns[0]?.querySelector('a[href*="speletajs"], a[href*="player"]')) {
+    return null;
+  }
 
   const skills: SoccerSkills = {
     goalie: readTrainingSkill(playerColumns[5]),

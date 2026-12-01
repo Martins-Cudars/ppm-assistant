@@ -34,7 +34,13 @@ const viewTraining = () => {
       hockeyPlayer.calculatePositions();
       hockeyPlayer.calculatePositionTrainingQualities();
       // The current position, like the profile (not the best of all positions).
-      const bestPotential = hockeyPlayer.getCurrentPositionTrainingQuality();
+      // One bad row must not stop the other badges and the cache update.
+      let bestPotential;
+      try {
+        bestPotential = hockeyPlayer.getCurrentPositionTrainingQuality();
+      } catch {
+        bestPotential = hockeyPlayer.getBestPositionTrainingQuality();
+      }
 
       const potentialBadge = renderPotentialBadge(
         bestPotential.totalTrainingQuality,

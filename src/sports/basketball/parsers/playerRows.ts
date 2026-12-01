@@ -4,6 +4,7 @@ import {
   BasketballSkills,
   BasketballTrainingQualities,
 } from "@/sports/basketball/classes/BasketballPlayer";
+import { readTrainingSkill } from "@/base/trainingCells";
 
 type BasketballPlayerWithId = {
   id: string;
@@ -68,10 +69,6 @@ function extractTextSkill(cell: HTMLTableCellElement): number {
       return text + (node.nodeType === 3 ? node.textContent ?? "" : "");
     }, "")
   );
-}
-
-function extractSpanSkill(cell: HTMLTableCellElement): number {
-  return parseNumber(cell.querySelector("span:first-child")?.textContent);
 }
 
 export function parseBasketballPlayerFromListRow(
@@ -204,18 +201,20 @@ export function parseBasketballPlayerFromLineupRow(
 export function parseBasketballPlayerFromTrainingRow(
   playerRow: HTMLTableRowElement,
   seasonDay: number
-): BasketballPlayer {
+): BasketballPlayer | null {
   const playerColumns = playerRow.querySelectorAll("td");
   const playerQualities = playerRow.querySelectorAll(".kva");
+  // Separator and sub-header rows have no qualities.
+  if (playerQualities.length === 0) return null;
 
   const skills: BasketballSkills = {
-    shooting: extractSpanSkill(playerColumns[8] as HTMLTableCellElement),
-    blocking: extractSpanSkill(playerColumns[9] as HTMLTableCellElement),
-    passing: extractSpanSkill(playerColumns[10] as HTMLTableCellElement),
-    technical: extractSpanSkill(playerColumns[11] as HTMLTableCellElement),
-    speed: extractSpanSkill(playerColumns[12] as HTMLTableCellElement),
-    aggression: extractSpanSkill(playerColumns[13] as HTMLTableCellElement),
-    jumping: extractSpanSkill(playerColumns[14] as HTMLTableCellElement),
+    shooting: readTrainingSkill(playerColumns[8]),
+    blocking: readTrainingSkill(playerColumns[9]),
+    passing: readTrainingSkill(playerColumns[10]),
+    technical: readTrainingSkill(playerColumns[11]),
+    speed: readTrainingSkill(playerColumns[12]),
+    aggression: readTrainingSkill(playerColumns[13]),
+    jumping: readTrainingSkill(playerColumns[14]),
   };
 
   const qualities: BasketballTrainingQualities = {
@@ -233,13 +232,16 @@ export function parseBasketballPlayerFromTrainingRow(
     {
       id: "training-row",
       name: "Training Player",
-      // Hidden leading cells put Vecums at td[4] and Aug (height) at td[7],
-      // the same offsets the squad list uses; the skills start at td[8].
-      // A hardcoded height rated every guard as a 200 cm forward.
+      // Two hidden leading cells put Vecums at td[4] and Aug (height) at td[7]
+      // on this page; the skills start at td[8]. (The squad list has other
+      // offsets: td[7] is career longevity there and height is td[17].)
+      // A hardcoded height rated every guard as a 200 cm forward. A missing
+      // height reads 0, which the height modifier would treat as a tiny
+      // player, so it falls back to the old neutral 200.
       age: parseNumber(playerColumns[4]?.textContent),
       careerLongitivity: 0,
       overallRating: 0,
-      height: parseNumber(playerColumns[7]?.textContent),
+      height: parseNumber(playerColumns[7]?.textContent) || 200,
       averageTrainingRatio: 0,
     },
     skills,

@@ -26,6 +26,7 @@ const viewTraining = () => {
       index,
       seasonDay
     );
+    if (!player) return;
     player.calculatePositions();
     player.calculatePositionTrainingQualities();
 

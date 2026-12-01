@@ -54,6 +54,12 @@ export function mergePlayerData(
   const mergedBaseInfo: HockeyPlayerInfo = {
     ...existing,
     ...incoming,
+    // The training page can't read these and sends placeholders (OR 0, side
+    // "U"); they must not overwrite what a profile or list page captured.
+    overallRating:
+      incoming.overallRating > 0 ? incoming.overallRating : existing.overallRating,
+    preferredSide:
+      incoming.preferredSide !== "U" ? incoming.preferredSide : existing.preferredSide,
     // Preserve optional fields if incoming doesn't have them
     countryImage: incoming.countryImage ?? existing.countryImage,
     countryLink: incoming.countryLink ?? existing.countryLink,
@@ -77,9 +83,13 @@ export function mergePlayerData(
     incoming.trainingQualities || existing.trainingQualities;
 
   // Merge experience - prefer incoming, but keep existing if incoming is undefined/null
+  // An incoming age-based guess (experienceKnown false, e.g. the training page)
+  // never replaces a value a page really showed.
   const mergedExperience =
     incoming.experience !== undefined && incoming.experience !== null
-      ? incoming.experience
+      ? incoming.experienceKnown === false && existing.experienceKnown
+        ? existing.experience
+        : incoming.experience
       : existing.experience;
 
   // Merge injury days (always use incoming as it's newer)

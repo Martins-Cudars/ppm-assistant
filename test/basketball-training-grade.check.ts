@@ -4,12 +4,13 @@
  * The page graded each row from a player with a hardcoded 200 cm height and
  * aggression/jumping qualities swapped, so a 165 cm point guard (Aris Kastanis,
  * profile: PG quality 88, grade B+) read B as a forward. There is no DOM in the
- * checks, so the row is a stub exposing the three calls the parser makes.
+ * checks, so the row is a stub (test/rowStub.ts).
  */
 
 import { BasketballPlayer } from "@/sports/basketball/classes/BasketballPlayer";
 import { parseBasketballPlayerFromTrainingRow } from "@/sports/basketball/parsers/playerRows";
 import { potentialGrade } from "@/base/utilities";
+import { stubRow } from "./rowStub";
 
 let failures = 0;
 
@@ -65,23 +66,8 @@ const ROW_HTML =
   skillCell(51, 60, 20, "tr0td1") +
   `<td class="tr0td2">1.20</td><td class="tr0td1"><select name="3102115"></select></td>`;
 
-// No DOM in node: a row stub that answers the three queries the parser makes.
-const trainingRow = () => {
-  const tds = [...ROW_HTML.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((m) => {
-    const inner = m[1];
-    return {
-      textContent: inner.replace(/<[^>]*>/g, ""),
-      querySelector: (sel: string) => {
-        const span = sel === "span:first-child" ? inner.match(/<span[^>]*>([^<]*)<\/span>/) : null;
-        return span ? { textContent: span[1] } : null;
-      },
-    };
-  });
-  const kva = [...ROW_HTML.matchAll(/<span class="kva">([^<]*)<\/span>/g)].map((m) => ({ textContent: m[1] }));
-  return {
-    querySelectorAll: (sel: string) => (sel === "td" ? tds : sel === ".kva" ? kva : []),
-  } as unknown as HTMLTableRowElement;
-};
+// No DOM in node: rowStub answers the td / .kva queries from the row HTML.
+const trainingRow = () => stubRow(ROW_HTML);
 
 check("165 cm Aris: current position PG, quality 88, grade B+", () => {
   const r = gradeOf(buildPlayer(165));
@@ -96,13 +82,13 @@ check("the old 200 cm height rates him as a forward at a lower grade", () => {
 });
 
 check("training row parser reads the skills and qualities in column order", () => {
-  const p = parseBasketballPlayerFromTrainingRow(trainingRow(), 1);
+  const p = parseBasketballPlayerFromTrainingRow(trainingRow(), 1)!;
   eq(JSON.stringify(p.skills), JSON.stringify(skills), "skills");
   eq(JSON.stringify(p.qualities), JSON.stringify(qualities), "qualities");
 });
 
 check("training row parser reads height from Aug and age from Vecums", () => {
-  const p = parseBasketballPlayerFromTrainingRow(trainingRow(), 1);
+  const p = parseBasketballPlayerFromTrainingRow(trainingRow(), 1)!;
   eq(p.height, 165, "height");
   eq(p.age, 15, "age");
 });
@@ -112,6 +98,25 @@ check("training row end to end matches the profile grade", () => {
   eq(r.position, "PG", "position");
   eq(r.quality, 88, "quality");
   eq(r.grade, "B+", "grade");
+});
+
+check("a missing height falls back to the neutral 200, not 0", () => {
+  const row = stubRow(ROW_HTML.replace('<td class="tr0td2">165</td>', '<td class="tr0td2"></td>'));
+  const p = parseBasketballPlayerFromTrainingRow(row, 1);
+  eq(p?.height, 200, "height");
+});
+
+check("a row with no .kva cells (separator) is not a player", () => {
+  eq(parseBasketballPlayerFromTrainingRow(stubRow('<td colspan="17">-</td>'), 1), null, "row");
+});
+
+check("a coloured skill span and a .kva span with extra attributes still read", () => {
+  const html = ROW_HTML.replace(
+    '<span>51</span><span class="kva">87</span>',
+    '<span style="color: #0000BB;">51</span><span class="kva x" id="q">87</span>'
+  );
+  const p = parseBasketballPlayerFromTrainingRow(stubRow(html), 1);
+  eq(p?.skills?.shooting, 51, "shooting");
 });
 
 console.log(failures === 0 ? "ALL PASS" : `${failures} FAILED`);
