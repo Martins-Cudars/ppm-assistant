@@ -4,7 +4,7 @@
  * and the age range applied in place, never by rebuilding (see the Chart.js
  * rule in CLAUDE.md).
  *
- * Two things every one of those charts needs, kept here so they stay alike:
+ * Three things every one of those charts needs, kept here so they stay alike:
  *
  * - A rebuild that comes due while the age inputs are mid-edit (min >= max)
  *   is remembered, and done on the next valid range. Otherwise new history
@@ -12,10 +12,12 @@
  * - Lines hidden from the legend stay hidden through a rebuild and a metric
  *   switch. Chart.js keeps that state with each dataset object, so it is kept
  *   here too, by each dataset's `key` (KeyedDataset).
+ * - A tooltip that shows only the lines with a point at the hovered age
+ *   (PROFILE_CHART_INTERACTION).
  */
 import { onBeforeUnmount, watch, type Ref } from "vue";
 import Chart from "chart.js/auto";
-import type { ChartOptions } from "chart.js";
+import type { ChartConfiguration, ChartOptions, LegendItem } from "chart.js";
 import {
   ageRange,
   applyGrowthMetricScale,
@@ -25,6 +27,52 @@ import {
 } from "./growthMetric";
 
 type TooltipOptions = NonNullable<NonNullable<ChartOptions<"line">["plugins"]>["tooltip"]>;
+
+/**
+ * How a hover picks the tooltip's lines: every line with a point at the
+ * nearest age, and only those. "index" mode paired the lines by array
+ * position instead, so at 17 the tooltip showed the history's third point and
+ * the projection's point at 18 (an OR projection of 851 that was really the
+ * 18-year-old's). Lines without a point at that age stay out of the tooltip.
+ */
+export const PROFILE_CHART_INTERACTION = { mode: "nearest", axis: "x", intersect: false } as const;
+
+/** The Chart.js configuration of a profile growth chart; exported for test/growth-chart.check.ts. */
+export function profileChartConfig(options: {
+  datasets: KeyedDataset[];
+  range: { min: number; max: number };
+  metric: GrowthMetric;
+  onLegendClick: (chart: Chart, item: LegendItem) => void;
+  tooltip?: TooltipOptions;
+}): ChartConfiguration<"line"> {
+  return {
+    type: "line",
+    data: { datasets: options.datasets },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: PROFILE_CHART_INTERACTION,
+      scales: {
+        y: growthMetricScale(options.metric),
+        x: {
+          type: "linear",
+          min: options.range.min,
+          max: options.range.max,
+          title: { display: true, text: "Age" },
+          ticks: { stepSize: 1 },
+        },
+      },
+      plugins: {
+        legend: {
+          display: true,
+          position: "top",
+          onClick: (_event, item, legend) => options.onLegendClick(legend.chart, item),
+        },
+        tooltip: options.tooltip,
+      },
+    },
+  };
+}
 
 export function useProfileGrowthChart(options: {
   /** For log messages, e.g. "PlayerGrowthChart". */
@@ -80,32 +128,16 @@ export function useProfileGrowthChart(options: {
     destroy();
 
     try {
-      chart = new Chart(canvas.value, {
-        type: "line",
-        data: { datasets: withHiddenLines(buildDatasets()) },
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          scales: {
-            y: growthMetricScale(metric.value),
-            x: {
-              type: "linear",
-              min: range.min,
-              max: range.max,
-              title: { display: true, text: "Age" },
-              ticks: { stepSize: 1 },
-            },
-          },
-          plugins: {
-            legend: {
-              display: true,
-              position: "top",
-              onClick: (_event, item, legend) => toggleLine(legend.chart, item.datasetIndex),
-            },
-            tooltip: options.tooltip,
-          },
-        },
-      });
+      chart = new Chart(
+        canvas.value,
+        profileChartConfig({
+          datasets: withHiddenLines(buildDatasets()),
+          range,
+          metric: metric.value,
+          onLegendClick: (target, item) => toggleLine(target, item.datasetIndex),
+          tooltip: options.tooltip,
+        })
+      );
     } catch (error) {
       console.error(`[${name}] Failed to render chart:`, error);
       chart = null;

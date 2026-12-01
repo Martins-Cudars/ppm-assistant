@@ -14,13 +14,11 @@
  */
 
 import {
-  CAMP_MAX_DAYS_PER_SEASON,
   JUNIOR_RATE_FACTORS,
   OR_JUNIOR_RATE_FACTORS,
   OR_SMOOTHED_SEASON_GAINS,
   agePaceFactor,
   curveGainBetween,
-  juniorRates,
   uncorrectedSeasonGain,
   expectedSeasonGain,
   measureGrowthPace,
@@ -30,9 +28,10 @@ import {
   projectionPoints,
 } from "@/sports/soccer/growthPace";
 import { relativeSkillReference } from "@/sports/soccer/relativeSkillReference";
-import { smoothedSeasonGains } from "@/base/relativeSkillFit";
+import { juniorRates, smoothedSeasonGains } from "@/base/relativeSkillFit";
 import { SoccerSkills } from "@/sports/soccer/classes/SoccerPlayer";
 import { SkillHistoryEntry } from "@/types/SkillHistory";
+import { DEFAULT_CAMP_LIMITS } from "@/base/gainCleaning";
 
 let failures = 0;
 const check = (name: string, fn: () => void) => {
@@ -150,7 +149,7 @@ check("camps are found per skill: a heading camp day is 2x a heading day", () =>
 check("camp allowance: assumed in full without a season of history", () => {
   const pace = measureGrowthPace(history(56), 18.5, "SM")!;
   eq(pace.campDaysAssumed, true);
-  eq(pace.campDaysPerSeason, CAMP_MAX_DAYS_PER_SEASON);
+  eq(pace.campDaysPerSeason, DEFAULT_CAMP_LIMITS.maxDaysPerSeason);
 });
 
 check("projection: never falls with a positive pace, and stops past the max age", () => {

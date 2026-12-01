@@ -26,7 +26,14 @@
 
 import { calculatePositions } from "@/classes/playerCalculations";
 import { calculateSkillWithExp } from "@/base/calculations";
-import { CleaningOptions, daysBetween, measureSkilledWindow } from "@/base/gainCleaning";
+import {
+  CampRecordOptions,
+  CleaningOptions,
+  daysBetween,
+  measureSkilledWindow,
+  seasonClock,
+} from "@/base/gainCleaning";
+import { juniorRates } from "@/base/relativeSkillFit";
 import { SkillHistoryEntry } from "@/types/SkillHistory";
 
 type Skills = Record<string, number>;
@@ -60,6 +67,13 @@ export interface GrowthConfig<TSkills extends Skills> {
    * not the drawn line exactly.
    */
   referenceSlopeOverrides?: Readonly<Record<number, number>>;
+  /**
+   * The junior correction: the 100% rate at these whole ages is the reference
+   * rate above times the factor, a step for the whole year (hockey 15: 1.15,
+   * soccer 15 / 16: 1.78 / 1.23). It belongs to the own squad's Pace and
+   * projections; uncorrectedSeasonGain gives the rate without it.
+   */
+  juniorRateFactors?: Readonly<Record<number, number>>;
   /** How fast players train at each age relative to the reference ages, at the user's team. */
   agePaceFactors: readonly { fromAge: number; factor: number }[];
   pace: {
@@ -70,13 +84,11 @@ export interface GrowthConfig<TSkills extends Skills> {
     /** Measured days for a provisional pace. */
     provisionalMinDays: number;
   };
-  camps: {
-    maxDaysPerSeason: number;
+  /** The game's camp limits (DEFAULT_CAMP_LIMITS for hockey and soccer), the camp record and the allowance. */
+  camps: CampRecordOptions & {
     /** What a camp day adds on top of a normal day (2x training -> 1.0). */
     dayExtra: number;
     untilAge: number;
-    /** How far back a player's own camp record is read. */
-    lookbackDays: number;
   };
   /** Typical XP as a share of the table's `exp`, by age - the rate future XP is projected at. */
   xpShares: readonly { fromAge: number; share: number }[];
@@ -206,13 +218,14 @@ export function createGrowthModel<TSkills extends Skills>(config: GrowthConfig<T
   }
 
   /**
-   * The reference base-rating gain per season at an exact age: the table's
-   * slope skill[floor(age) + 1] - skill[floor(age)] (constant within each year,
-   * so a 100% pace projects onto the drawn curve exactly), unless the config
-   * overrides that age. Null outside the table, from the projection max age
-   * on, or where the gain isn't positive.
+   * The reference gain per season at an exact age without the junior
+   * correction: the table's slope skill[floor(age) + 1] - skill[floor(age)]
+   * (constant within each year, so a 100% pace projects onto the drawn curve
+   * exactly), unless the config overrides that age. Null outside the table,
+   * from the projection max age on, or where the gain isn't positive. The
+   * report's League / Elite group curves take their shape from this.
    */
-  function expectedSeasonGain(age: number): number | null {
+  function uncorrectedSeasonGain(age: number): number | null {
     if (!Number.isFinite(age) || age >= config.projectionMaxAge) return null;
 
     const whole = Math.floor(age);
@@ -225,6 +238,26 @@ export function createGrowthModel<TSkills extends Skills>(config: GrowthConfig<T
 
     const gain = to.skill - from.skill;
     return gain > 0 ? gain : null;
+  }
+
+  // The junior ages' corrected rates. An age without a rate is left out (see
+  // juniorRates), so it stays null rather than turning into NaN.
+  const juniorSlopes = juniorRates(
+    Object.fromEntries(
+      Object.keys(config.juniorRateFactors ?? {}).map((age) => [age, uncorrectedSeasonGain(Number(age)) ?? NaN])
+    ),
+    config.juniorRateFactors ?? {}
+  );
+
+  /**
+   * The 100% rate Pace and the projections read at an exact age: the
+   * uncorrected rate, times the junior factor at the junior ages.
+   */
+  function expectedSeasonGain(age: number): number | null {
+    const gain = uncorrectedSeasonGain(age);
+    if (gain === null) return null;
+    const junior = juniorSlopes[Math.floor(age)];
+    return junior !== undefined ? junior : gain;
   }
 
   /** How much the reference rises between two ages, year by year, stopping at the max age. */
@@ -291,6 +324,7 @@ export function createGrowthModel<TSkills extends Skills>(config: GrowthConfig<T
       provisionalMinDays: config.pace.provisionalMinDays,
       camps: config.camps,
       cleaning: config.cleaning,
+      season: seasonClock(currentExactAge, config.daysPerSeason),
     });
     if (!measured) return null;
     const { first, last, spanDays, cleaned, campDaysPerSeason, campDaysAssumed } = measured;
@@ -593,6 +627,7 @@ export function createGrowthModel<TSkills extends Skills>(config: GrowthConfig<T
     agePaceFactor,
     historyEntryAge,
     expectedSeasonGain,
+    uncorrectedSeasonGain,
     curveGainBetween,
     adjustedCurveGainBetween,
     measureGrowthPace,

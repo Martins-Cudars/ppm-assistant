@@ -258,7 +258,6 @@ const { render } = useProfileGrowthChart({
   maxAge,
   metric,
   buildDatasets,
-  tooltip: { mode: "index", intersect: false },
 });
 
 const loadHistory = () => {

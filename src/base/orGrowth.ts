@@ -29,7 +29,14 @@
  * as its skill pace does.
  */
 
-import { CleaningOptions, daysBetween, measureSkilledWindow } from "@/base/gainCleaning";
+import {
+  CampRecordOptions,
+  CleaningOptions,
+  SeasonClock,
+  daysBetween,
+  measureSkilledWindow,
+  seasonClock,
+} from "@/base/gainCleaning";
 import { GrowthConfig, createGrowthModel } from "@/base/growthModel";
 import { overallOrSkillSum } from "@/base/historyDownsample";
 import { OrReference } from "@/base/relativeSkillFit";
@@ -48,7 +55,7 @@ export interface OrGainOptions {
   skillNames: readonly string[];
   daysPerSeason: number;
   pace: { windowDays: number; minSpanDays: number; provisionalMinDays: number };
-  camps: { maxDaysPerSeason: number; lookbackDays: number };
+  camps: CampRecordOptions;
   cleaning?: CleaningOptions;
 }
 
@@ -71,12 +78,17 @@ export interface OrGain {
 }
 
 /** The skill pace's window and camp record, every skill's points counted. */
-function measureOnSkills(entries: readonly OrHistoryEntry[], options: OrGainOptions): OrGain | null {
+function measureOnSkills(
+  entries: readonly OrHistoryEntry[],
+  options: OrGainOptions,
+  season?: SeasonClock
+): OrGain | null {
   const measured = measureSkilledWindow(entries, options.skillNames, {
     windowDays: options.pace.windowDays,
     provisionalMinDays: options.pace.provisionalMinDays,
     camps: options.camps,
     cleaning: options.cleaning,
+    season,
   });
   if (!measured) return null;
   const { first, last, spanDays, cleaned } = measured;
@@ -156,10 +168,15 @@ function newestOrOnlyDate(entries: readonly OrHistoryEntry[]): string | null {
  * when there is a skilled window the skill pace accepts and it isn't stale
  * (OR_BASIS_AFTER_DAYS), else on the OR numbers - an unscouted player, or one
  * seen only on his profile since. A stale skilled window still counts when
- * the OR numbers can't be measured.
+ * the OR numbers can't be measured. `season` gives the game's seasons, for
+ * the camp limits (see measureSkilledWindow).
  */
-export function measureOrGain(entries: readonly OrHistoryEntry[], options: OrGainOptions): OrGain | null {
-  const onSkills = measureOnSkills(entries, options);
+export function measureOrGain(
+  entries: readonly OrHistoryEntry[],
+  options: OrGainOptions,
+  season?: SeasonClock
+): OrGain | null {
+  const onSkills = measureOnSkills(entries, options, season);
   if (!onSkills) return measureOnOr(entries, options);
   const orOnly = newestOrOnlyDate(entries);
   if (orOnly === null || daysBetween(onSkills.toDate, orOnly) <= OR_BASIS_AFTER_DAYS) return onSkills;
@@ -188,6 +205,8 @@ export interface OrReferenceRate {
   adjustedGainBetween: (fromAge: number, toAge: number, campDaysPerSeason: number) => number;
   /** Projections stop here. */
   maxAge: number;
+  /** The time ages are measured back from (Date.now() when left out). */
+  today?: number;
 }
 
 /** Pace and projection against one reference rate: the shared part of every sport's OR model. */
@@ -198,7 +217,8 @@ export function createOrModel(reference: OrReferenceRate) {
   };
 
   function measureOrPace(entries: readonly OrHistoryEntry[], currentExactAge: number): OrPace | null {
-    const gain = measureOrGain(entries, reference.gain);
+    const season = seasonClock(currentExactAge, reference.gain.daysPerSeason, reference.today ?? Date.now());
+    const gain = measureOrGain(entries, reference.gain, season);
     if (!gain) return null;
     const midAge =
       (reference.ageOn(gain.fromDate, currentExactAge) + reference.ageOn(gain.toDate, currentExactAge)) / 2;
@@ -268,6 +288,12 @@ export interface OrModelOptions {
    * factors don't carry over (soccer at 15: 1.78 on the base pace, 1.35 on OR).
    */
   agePaceFactors: readonly { fromAge: number; factor: number }[];
+  /**
+   * The OR rate's junior correction (GrowthConfig.juniorRateFactors), its own
+   * values: the OR line's shape at 15-16 differs from the rating line's
+   * (hockey 15: 1.05 on OR, 1.15 on the rating line).
+   */
+  juniorRateFactors?: Readonly<Record<number, number>>;
 }
 
 /**
@@ -284,6 +310,8 @@ export function createOrGrowthModel<TSkills extends Record<string, number>>(
     ...config,
     growthTable: options.line.map((row) => ({ age: row.age, skill: row.or, exp: 0 })),
     referenceSlopeOverrides: options.slopes,
+    // Never the rating line's: the OR line has its own.
+    juniorRateFactors: options.juniorRateFactors,
     agePaceFactors: options.agePaceFactors,
   });
   return createOrModel({

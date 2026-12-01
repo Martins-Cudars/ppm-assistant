@@ -101,13 +101,80 @@ When nobody is logged in, PPM shows a shared demo team, "Public account": basket
 > - Future work: once daily captures hold a season of a player's XP at this team, his
 >   measured in-team rate could replace the typical share.
 
-> **Whole-number days can't be judged (all sports, 2026-10-01).**
+> **Camps on whole-number days are found too (all sports, 2026-11-24, the user's
+> decision; replaces the camp half of the 2026-10-01 rule below).**
+> - **The bug:** a 16.4-year-old hockey player (OR 484) read **94%** OR Pace and a
+>   projection of ~1,290 at 20. From Oct 2 his 56-day window was squad-overview days, so
+>   his Oct 5-16 camp was never judged: it stayed in the pace, and the projection then
+>   added the 14-day camp allowance on top. His normal days run about 1.35 OR a day (his
+>   November log), which is ~75%.
+> - **The rule now** (`cleanedGains()`, `stretchCampRuns()`, `limitCamps()` in
+>   `src/base/gainCleaning.ts`, revised after review the same day):
+>   - Decimal days keep the day-by-day test (4+ days each over 1.6× the normal day), and a
+>     run now bridges one day that reaches 90% of the line between strong days: a hockey
+>     player's Nov 2025 camp gained 2.25 on two days against a 2.256 line and was read as
+>     6 + 5 days (83% Pace for a 56-day window ending Dec 5, now 78%).
+>   - Every other step of 1-3 days is judged as a stretch: whole-number days, the step
+>     between a decimal and a whole-number capture, and a daily run's days, so a camp that
+>     crosses a change of capture type is one stretch. A stretch needs a step that touches
+>     a whole-number capture: decimal days alone, gaps included, keep the day-by-day rule.
+>     Runs that touch are joined.
+>   - The normal rate is robust to camps: the window's short steps in 4-day blocks (no-gain
+>     blocks, flat decimal days and decimal-to-whole steps left out: the floor loses that
+>     day's fractions), pooled over the blocks between the 10th and 70th percentile by rate.
+>     Two 7-day camps in a window don't lift it. With 3 blocks it is the middle one (a camp
+>     block is the top one); with fewer, the decimal days' median day.
+>   - A stretch is a camp at 4+ days over 1.5× that rate once rounding is taken off, and,
+>     with a whole-number end, at least 4 points above it; of those, the one with the most
+>     gain above normal less 0.4 of a normal day (at least a point) per day. Rounding, per
+>     skill that changed, depends on the ends: whole to whole 0.25 an end (the floors' errors
+>     cancel on average, sd 0.41 a skill; 0.5 an end hid a 7-day 2× camp on synthetic
+>     whole-number days, the user accepted 0.25); whole to decimal 0.75, as only the start
+>     is floored and the stretch reads 0.5 a skill high on average (that half point also
+>     comes off the excess); decimal to whole nothing, as it reads low.
+> - **No training on whole-number days** (new): every skill unchanged - to the hundredth on
+>   decimal days, exactly on whole-number steps, as whole numbers across a switch, so an
+>   injury reads the same whatever the capture mix - for at least 4 days
+>   and as long as the normal rate needs to gain 4 points (at 0.3 a day, 14 days), so a
+>   slow trainer's quiet days between +1 ticks stay in. Marks Valnis (hockey) had a 12-day
+>   injury on squad-overview days: with the camp skipped but the injury kept he read 51%;
+>   now 72% (his November rate alone is ~70%). The 50% rule applies to both kinds.
+> - **The game's camp limits (from the user):** a camp lasts 1-7 days (basketball 1-5),
+>   at most 2 a season, usually at the end of the season. Every run is held to them: cut at
+>   season starts; each season keeps at most 2 camps and 14 days (basketball 10), one camp
+>   per run first, strongest first, then the camps left extend longer runs; a stretch cut
+>   down to fit must still pass the camp test, or it is dropped, and a part cut off by a
+>   season start needs 4 days, so a 1-3-day sliver is dropped and doesn't use the new
+>   season's camp. A multi-day step counts in the season of its middle day. A run of n days counts as
+>   ceil(n ÷ 7) camps, as camps are held back to back (the user accepted this): the backup
+>   has soccer's 14-day run (Aug 25-Sep 7) wholly inside one season, hockey's June 14
+>   across a season start, and basketball's 10-day windows. So an 8-day run alone is 7 +
+>   1; after a 7-day camp that season it keeps 7; a third camp is dropped. One limit,
+>   `campDaysInSeason()`, bounds both a stretch and a season.
+> - **Seasons from whole days** (`seasonClock()`, `seasonOfDate()`): today's local date
+>   and the game's season day, read back from the exact age as a whole number, so no time
+>   of day moves a season start. A stale season day still shifts it, as it shifts ages.
+> - **No age gate.** The 4-point floor drops the noise hits on slow trainers (a
+>   28-year-old hockey player, a 27-year-old basketball player at 0.25 a day); every
+>   remaining camp hit on the backup is a real camp. The October hockey camp included
+>   players who were 22-23 then, though `CAMP_UNTIL_AGE` (22) stops the allowance there.
+> - **Effect on the 2026-11-22 backup** (Pace against 4.1.0): 20 of 48 hockey players (18 at the
+>   October camp, down 11-21 points, e.g. 95% → 78%; Valnis 73% → 72%, camp and injury
+>   both skipped; one up 63% → 75% from a 9-day flat stretch), 11 of 29 basketball players (the late-September camp's whole-number end,
+>   down 7-13; two up from flat stretches), 3 of 35 soccer players (all up, flat stretches
+>   of 8-21 days). The age factors were re-measured (see "Pace slows with age").
+> - **The camp allowance** already matched the limits: 14 = 2 × 7 (hockey, soccer:
+>   `DEFAULT_CAMP_LIMITS`), 10 = 2 × 5 (basketball: its `CAMP_LIMITS`). `maxDaysPerSeason`
+>   caps both. One type, `CampRecordOptions`, carries them everywhere.
+> - Checks: `test/camp-detection.check.ts`.
+
+> **Whole-number days can't be judged (all sports, 2026-10-01; camps since 2026-11-24, above).**
 > - **The bug:** days captured from the squad overview or a profile store integer skills, so
 >   most normal training days show no change. `cleanedGains` skipped them as "no training"
 >   while still counting the gain when a number ticked up. That gives a pace up to ~1.8×
 >   too high.
-> - **The fix:** only a 1-day step between two decimal entries is judged for flat days and
->   camps. A whole-number capture is recognised by its `source` (`PlayersList` /
+> - **The fix:** only a 1-day step between two decimal entries is judged for flat days
+>   (since 2026-11-24 also long flat whole-number stretches) and, until 2026-11-24, camps. A whole-number capture is recognised by its `source` (`PlayersList` /
 >   `PlayerProfile`) plus integer skills. Everything else is kept and measured endpoint to
 >   endpoint.
 > - **Effect on the backup:** 19 hockey players, each with ~20 whole-number days since the
@@ -194,9 +261,11 @@ The youth median went from 55% to 66%.
         being trained, and the pace honestly reads low.
     - **Training camps:** 4+ consecutive days above 1.6× the window's median daily gain.
       The June 2026 camp showed as 12–14-day runs across the youth squad. Left in, it lifted a
-      window by 15–25 points (Verpakovski 68% → 86%).
-    - Only day-to-day intervals can be judged. Gaps and profile-only history are kept, and
-      measured end to end as before.
+      window by 15–25 points (Verpakovski 68% → 86%). Since 2026-11-24 also on whole-number
+      days, judged as a stretch, and every camp is held to the game's limits (2 × 7 days a
+      season); see "Camps on whole-number days are found too" above.
+    - No-training days are judged only on day-to-day intervals between decimal days. Gaps
+      (steps over 3 days) and profile-only history are kept, and measured end to end.
     - Effect on current injuries: Mizis 46% → 61%, Vanteris 56% → 68%, Ābols 17% → 24%.
   - **Minimums, in measured days:**
     - 28 or more (`PACE_MIN_SPAN_DAYS`): a full pace.
@@ -263,7 +332,66 @@ don't**, at least for how gains split between skills. Checked against the Aug 28
 Weighting points by quality would have made the numbers worse. Re-run this check before
 adding it.
 
+**National-team game days are not modelled.** On a day a player plays for his national team,
+that day's training gain is about 30-40% higher, which inflates his measured Pace by roughly
+3-4% (an Estonia U18 hockey player, 2026-11); most players never play for a national team,
+so the model leaves it inside the measured rate.
+
 ### Pace slows with age: `AGE_PACE_FACTORS`
+
+> **Hockey: the facility upgrade of 2025-11-10, and a junior rate at 15 (2026-11-24, the
+> user's decision; 2026-11-24 export).**
+> - **The upgrade.** The team's training facilities improved about three seasons ago. On
+>   the export, each own player's camp-free OR pace (age factor divided out), compared with
+>   his own pace half a season earlier, rose from the season start of **2025-11-10**: about
+>   **+6% pooled** by Apr 2026, **+9% for 19-21** and **+14% for 22+** (+7.8% at the
+>   season start itself, 12 players), then flat. Under 19 the rise doesn't show against
+>   juniors' own pace drift with age. It is a ramp over Nov 2025 - Apr 2026, not a one-day
+>   step.
+> - **Caveat (the user's):** a player's own history from before the upgrade understates
+>   today's training. Anything that reads a player's own past across it (a Recorded @25 or
+>   @32 of a player now 25+, the Octave backtest below, a backtest cutoff before
+>   2025-11-10) mixes facility levels. Pace itself only reads the last 56 days.
+> - **`ERA_START` moved to 2025-11-10**, the upgrade's season start, from 2025-12-01
+>   (mid-season). `scripts/measure-age-factors.ts` sets the default per sport: hockey
+>   2025-11-10, soccer and basketball all history (no facility change known), and their
+>   factors didn't change; `ERA_START` still overrides it. More
+>   windows count (22-24: 11 → 15 players). Hockey's factors, with the junior rate below:
+>   skill **1.00 / 0.99 / 1.06 / 0.93** (was 0.98 / 1.02 / 0.94), OR **1.00 / 0.99 / 1.03 /
+>   0.76** (was 0.96 / 0.96 / 0.79); 27 / 15 / 13 / 6 players. On all history, mixing
+>   facility levels, they read 0.94 / 1.03 / 0.85 and 0.93 / 0.96 / 0.71. 28+ rests on 6
+>   players.
+> - **The junior rate at 15** (`JUNIOR_RATE_FACTORS` 1.15, `OR_JUNIOR_RATE_FACTORS` 1.05 in
+>   `src/sports/hockey/growthPace.ts`). One field, `GrowthConfig.juniorRateFactors` (and
+>   the OR model's own, `OrModelOptions.juniorRateFactors`), applied inside
+>   `createGrowthModel()` for both sports since 2026-11-24; the model's
+>   `uncorrectedSeasonGain()` reads the rate without it. The smoothed rate is 90 a season
+>   at 15 and 103 / 107 / 103 at 16 / 17 / 18; the OR line 205 against 214 / 218. This
+>   team's players don't speed up: a player's own OR rate at 16 is 0.99× his rate at 15
+>   (median, sd 0.06). So a 15-year-old's Pace read ~15% high, and every projection from a
+>   window at 15 carried it.
+>   - **Evidence:** the factor that puts each player's pace at 15 on his pace at 16, all
+>     skill points counted: median **1.155** (mean 1.17, sd 0.074), above 1 for 33 / 33 own
+>     players with decimal history at 15 and 16 (one left out, not trained at 15); OR line
+>     median **1.057**, above 1 for 27 / 33. It doesn't depend on the facilities: **1.149**
+>     before the upgrade (25 players), **1.156** after (5).
+>   - **How it's applied:** the factor replaces the whole year's rate at 15, a step at the
+>     season start like every other year's rate, not interpolated. Pace, the profile
+>     chart's projections (skill and OR), the Report's @25 / @32 and Potential all read
+>     it, and the Pace tooltip names it ("the top-5% line's rate x 1.15, raised for
+>     15-year-olds"), as do the report's captions. 16 and up are unchanged. The League /
+>     Elite group curves keep the line's own shape (`uncorrectedSeasonGain`), as soccer's do.
+>     Moving soccer onto the same field left all 143 cached hockey and soccer players'
+>     Pace, OR pace, @25 / @32 and chart projections identical on the 2026-11-24 export.
+>   - **Backtest** (`scripts/backtest.ts`, two players, 59 predictions): the Report's OR
+>     from age-15 windows went from 4.55% mean |error| (+4.2% bias) to **1.25%**
+>     (-0.7%), the chart's from 1.54% to 1.20%; from 16+ windows unchanged (0.76% /
+>     0.66%).
+>   - **Effect on the export:** players whose pace window sits at 15 read lower: two
+>     15.4-year-olds 85% → 74% and 80% → 69% (@25 954 → 855, 874 → 780), and three
+>     16.4-year-olds whose last stored day is from age 15.6-16.1 (80% → 69%, 86% → 75%,
+>     77% → 67%). A 16.4-year-old with a current window is unchanged (79%, OR at 17-20
+>     599 / 791 / 979 / 1,161).
 
 > **Measured against the smoothed rate of the top-5% line (2026-11-23, 2026-11-22
 > backup; the user's decision).** The line is a cross-section of many teams, and its yearly
@@ -277,7 +405,11 @@ adding it.
 > drawn on the charts is unchanged, so a 100% pace follows the smoothed rate, not the drawn
 > line exactly.
 >
-> **The factors against that rate:** hockey **1.00 / 0.96 / 0.96 / 0.88** (27 / 11 / 11 / 3
+> **The factors against that rate:** hockey **1.00 / 0.99 / 1.06 / 0.93** since 2026-11-24 (from
+> 2025-11-10, with the junior rate at 15; see above), **1.00 / 0.98 / 1.02 / 0.94** before that,
+> with the 2026-11-24 cleaning (camps on whole-number days, bridged days, flat whole-number
+> stretches; base pace 55% at ≤21; OR 1.00 / 0.96 / 0.96 / 0.79 at 69%; basketball's OR 22-24 band 0.81 → 0.80, the rest unchanged; soccer
+> unchanged). Before that, hockey **1.00 / 0.96 / 0.96 / 0.88** (27 / 11 / 11 / 3
 > players, base pace 59% at ≤21); soccer, all history, **1.78 at 15, 1.23 at 16**, 1.00
 > from 17 (26 / 28 / 27 players). Soccer's junior factors now scale its rate instead; see
 > "Soccer juniors' Pace, corrected" below. Against the old table they were 1.00 / 0.95 / 0.67 / 0.49
@@ -367,8 +499,8 @@ elite teams.
 - One player's history therefore mixes facility levels, and can't measure an age effect.
 - Different players over the same months all train under the same facilities, which is
   exactly what "how will he grow **here**" needs.
-- The factors come from 56-day windows since 2025-12-01, after the last upgrade, on the
-  Aug 28 backup.
+- The factors come from 56-day windows since 2025-11-10, the season start of the last
+  upgrade (2025-12-01 until 2026-11-24; see "the facility upgrade of 2025-11-10" above).
 - The same reasoning means past facility changes don't affect the Pace column either: it
   only ever looks at the last 56 days.
 
@@ -392,6 +524,8 @@ At 18 it overshoots by +17%. That window is his last two months at the elite tea
 the facility effect, not the model. At 22 the error went from −7% to −3%, once the 17 injury
 days in that window were skipped.
 
+To replay the model for any hockey player, run `scripts/backtest.ts <backup.json> "<player name>" | <player id> ... [--step 0.5] [--json out.json]` (built like the checks; see its header): it prints predicted vs actual OR and rating from each cutoff age, on the same history the extension reads (OR-only visits included), with ages from the player's own cache entry.
+
 ### Camp allowance
 
 Pace skips camp days, so it describes normal training. **But camps are a regular budget, not
@@ -403,7 +537,11 @@ windfalls.** The game lets a team send about 20 players to camp twice a season, 
 - **A camp day gains 1.98× a normal day** (median over 466 camp days), so each camp day adds
   about one extra day of training (`CAMP_DAY_EXTRA = 1`).
 - **Blocks come once a season.** They started Jul 13, Nov 2, Feb 23 and Jun 13, with full
-  blocks of 13–14 days.
+  blocks of 13–14 days: two back-to-back camps of up to 7 days (the game's rule, from the
+  user: 1-7 days a camp, 2 a season, usually at the end of the season).
+- **The allowance matches the game's limit:** 14 = 2 × 7 (hockey and soccer), 10 = 2 × 5
+  (basketball). `CAMP_MAX_DAYS_PER_SEASON` caps both the camps detected in a season and the
+  allowance.
 - **Only players under 22 go.** All 21 players seen at camp were 15.9–21.9, none older.
   That's `CAMP_UNTIL_AGE = 22`.
 
@@ -469,6 +607,12 @@ it does not recreate the chart. Axis, legend and tooltip say "OR" in OR mode.
   axis uses `growthMetricScale` (OR: not from zero, titled "OR"). Seen in a static harness
   from the 2026-11-22 backup: same chart instance after the switch, a hidden player still
   hidden.
+- **The tooltip shows only the lines with a point at the hovered age** (2026-11-24,
+  `PROFILE_CHART_INTERACTION` in `src/components/growthChart.ts`, all three sports: nearest
+  point along the age axis). Hockey's chart used Chart.js's `index` mode, which pairs lines
+  by array position: at 17 a 16.4-year-old's tooltip showed his third history point (376)
+  and the OR projection's point at 18 (851), at 20 the projection at 21 (1,505). The drawn
+  line was right (620 at 17). `test/growth-chart.check.ts` hovers a real Chart.js chart.
 - **An unscouted player** (no skills read) opens on OR, and the Skill view leaves out the
   "now" points, whose rating would be a guess from OR.
 
@@ -538,7 +682,7 @@ it does not recreate the chart. Axis, legend and tooltip say "OR" in OR mode.
 
   | Sport | Bands | Skill (base pace) | OR pace |
   |---|---|---|---|
-  | Hockey (since 2025-12-01) | ≤21 / 22 / 25 / 28 | 1.00 / 0.96 / 0.96 / 0.88 | **1.00 / 0.94 / 0.94 / 0.78** |
+  | Hockey (since 2025-11-10), junior rate 1.15 / OR 1.05 at 15 | ≤21 / 22 / 25 / 28 | 1.00 / 0.99 / 1.06 / 0.93 | **1.00 / 0.99 / 1.03 / 0.76** |
   | Soccer (all history), junior rate | 15 / 16 / 17+ | 1.78 / 1.23 / 1.00 | **1.35 / 1.23 / 1.00** |
 
 - **Basketball** measures OR growth the same way (`basketballOrModel()`, the same

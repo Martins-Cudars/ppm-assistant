@@ -21,6 +21,10 @@ import {
   expectedSeasonGain as hockeyExpectedSeasonGain,
   topExpAt as hockeyTopExpAt,
   agePaceFactor as hockeyAgePaceFactor,
+  adjustedCurveGainBetween as hockeyAdjustedCurveGainBetween,
+  measureGrowthPace as hockeyMeasureGrowthPace,
+  JUNIOR_RATE_FACTORS as HOCKEY_JUNIOR_RATE_FACTORS,
+  uncorrectedSeasonGain as hockeyUncorrectedSeasonGain,
 } from "@/sports/hockey/growthPace";
 import { createGrowthModel } from "@/base/growthModel";
 import { relativeSkillReference } from "@/sports/hockey/relativeSkillReference";
@@ -87,8 +91,9 @@ const {
 } = createGrowthModel({
   ...hockeyGrowthConfig,
   growthTable: FIXTURE_TABLE,
-  // The fixture's own slope, as before smoothing.
+  // The fixture's own slope, as before smoothing, and no junior correction.
   referenceSlopeOverrides: undefined,
+  juniorRateFactors: undefined,
   agePaceFactors: [
     { fromAge: 0, factor: 1.0 },
     { fromAge: 22, factor: 0.95 },
@@ -652,9 +657,52 @@ check("hockey runs on the top-5% line: its smoothed rate, its XP, the re-measure
   if (!(smoothed[26] > row(27).skill - row(26).skill)) throw new Error("26 not smoothed");
   near(hockeyTopExpAt(28), row(28).exp, "XP at 28");
   eq(hockeyAgePaceFactor(21.9), 1.0, "21");
-  eq(hockeyAgePaceFactor(22), 0.96, "22");
-  eq(hockeyAgePaceFactor(26), 0.96, "25-27");
-  eq(hockeyAgePaceFactor(30), 0.88, "28+");
+  eq(hockeyAgePaceFactor(22), 0.99, "22");
+  eq(hockeyAgePaceFactor(26), 1.06, "25-27");
+  eq(hockeyAgePaceFactor(30), 0.93, "28+");
+});
+
+// Hockey's junior correction (2026-11-24): the 100% rate at 15 is the
+// smoothed line's x1.15, a step for the whole year; 16 and up unchanged.
+check("hockey's rate at 15 is the smoothed line's x1.15; 16 and up unchanged", () => {
+  const smoothed = smoothedSeasonGains(relativeSkillReference);
+  eq(JSON.stringify(HOCKEY_JUNIOR_RATE_FACTORS), JSON.stringify({ 15: 1.15 }), "factors");
+  if (!Number.isFinite(smoothed[15])) throw new Error("the line lacks 15");
+  near(hockeyExpectedSeasonGain(15), smoothed[15] * 1.15, "15.0");
+  near(hockeyExpectedSeasonGain(15.99), smoothed[15] * 1.15, "15.99: the whole year");
+  eq(hockeyExpectedSeasonGain(16), smoothed[16], "16 unchanged");
+  eq(hockeyExpectedSeasonGain(17.5), smoothed[17], "17 unchanged");
+  eq(hockeyUncorrectedSeasonGain(15.5), smoothed[15], "the League / Elite shape keeps the line's own rate");
+  eq(hockeyUncorrectedSeasonGain(16.5), smoothed[16], "16 the same both ways");
+});
+
+check("hockey: a 15-year-old's Pace and projection use the corrected rate", () => {
+  const smoothed = smoothedSeasonGains(relativeSkillReference);
+  // Balanced D training at the 16-year-old rate, every day for 56 days, from 15.1 to 15.6.
+  const perDay = smoothed[16] / 112;
+  const history = Array.from({ length: 57 }, (_, i) => {
+    const d = 300 + perDay * i;
+    return dDay(56 - i, d, d / 2, d / 2);
+  });
+  const pace = hockeyMeasureGrowthPace(history, 15.6, "D")!;
+  if (!(pace.midAge < 16)) throw new Error("window not at 15");
+  near(pace.expectedPerSeason, smoothed[15] * 1.15, "against the corrected rate", 1e-9);
+  near(pace.basePace, smoothed[16] / (smoothed[15] * 1.15), "base pace on the 16 scale", 1e-3);
+  // Projection: half of 15's corrected year, then 16 at its own rate (factor 1, no camps).
+  near(hockeyAdjustedCurveGainBetween(15.5, 17), smoothed[15] * 1.15 * 0.5 + smoothed[16], "15.5 -> 17");
+  near(hockeyAdjustedCurveGainBetween(16.5, 17), smoothed[16] * 0.5, "16.5 -> 17 unchanged");
+});
+
+check("juniorRateFactors: one place, the rate times the factor for the whole year, the rest untouched", () => {
+  const base = { ...hockeyGrowthConfig, growthTable: FIXTURE_TABLE, referenceSlopeOverrides: undefined };
+  const plain = createGrowthModel({ ...base, juniorRateFactors: undefined });
+  const raised = createGrowthModel({ ...base, juniorRateFactors: { 15: 2, 14: 3 } });
+  eq(raised.expectedSeasonGain(15.2), 240, "15: the fixture's 120 x 2");
+  eq(raised.expectedSeasonGain(15.99), 240, "the whole year");
+  eq(raised.uncorrectedSeasonGain(15.5), 120, "uncorrected: the table's own slope");
+  eq(raised.expectedSeasonGain(16.5), plain.expectedSeasonGain(16.5), "16 untouched");
+  eq(raised.expectedSeasonGain(14.5), null, "an age without a rate stays null, not NaN");
+  near(raised.curveGainBetween(15.5, 17), 240 * 0.5 + 106, "the projections read it");
 });
 
 console.log(failures === 0 ? "\nALL PASS" : `\n${failures} FAILURE(S)`);

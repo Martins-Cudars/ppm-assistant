@@ -17,6 +17,7 @@ import { smoothedOrSeasonGains, smoothedSeasonGains } from "@/base/relativeSkill
 import { createOrGrowthModel } from "@/base/orGrowth";
 import { soccerPlayerProfile } from "@/sports/soccer/playerProfile";
 import { SoccerSkills } from "@/sports/soccer/classes/SoccerPlayer";
+import { DEFAULT_CAMP_LIMITS } from "@/base/gainCleaning";
 import {
   GrowthConfig,
   GrowthPace as SharedGrowthPace,
@@ -32,11 +33,11 @@ export const PACE_MIN_SPAN_DAYS = 28;
 export const PACE_PROVISIONAL_MIN_DAYS = 14;
 
 /**
- * Camps: the game allows 2 x 7 = 14 camp days a season (the user's rule), and
+ * Camps: the game allows 2 x 7 = 14 camp days a season (the user's rule,
+ * DEFAULT_CAMP_LIMITS, which caps both the camps detected and the allowance), and
  * the history agrees - runs of 7 or 14 days, mostly 14 per player-season, at
  * 2.0x a normal day (p25-p75 1.93-2.11), used up to 21-22. As in hockey.
  */
-export const CAMP_MAX_DAYS_PER_SEASON = 14;
 export const CAMP_DAY_EXTRA = 1.0;
 export const CAMP_UNTIL_AGE = 22;
 export const CAMP_LOOKBACK_DAYS = 112;
@@ -77,7 +78,12 @@ export const REFERENCE_SLOPE_FROM_24: Readonly<Record<number, number>> = Object.
   Object.entries(SQUAD_SLOPE_SHARE_FROM_24).map(([age, share]) => [age, Math.round(share * slopeAt23)])
 );
 
-/** The 100% rate without the junior correction, per whole age: see uncorrectedSeasonGain. */
+/**
+ * The 100% rate without the junior correction, per whole age: the line's
+ * smoothed rate to 23 and the squad's decline from 24. The model raises it at
+ * 15 and 16 (JUNIOR_RATE_FACTORS); uncorrectedSeasonGain reads it as is, for
+ * the report's League / Elite group curves (useCompareWith rateShape).
+ */
 const UNCORRECTED_SEASON_GAINS: Readonly<Record<number, number>> = {
   ...SMOOTHED_SEASON_GAINS,
   ...REFERENCE_SLOPE_FROM_24,
@@ -101,35 +107,6 @@ const UNCORRECTED_SEASON_GAINS: Readonly<Record<number, number>> = {
  */
 export const JUNIOR_RATE_FACTORS: Readonly<Record<number, number>> = { 15: 1.78, 16: 1.23 };
 
-/**
- * A reference rate's gains at the junior ages, scaled by their factors. An
- * age the rate lacks (a refit line starting later) is left out rather than
- * turned into NaN, which would silently disable Pace there; the soccer-growth
- * check fails if the current line lacks one.
- */
-export const juniorRates = (
-  gains: Readonly<Record<number, number>>,
-  factors: Readonly<Record<number, number>>
-): Record<number, number> =>
-  Object.fromEntries(
-    Object.entries(factors).flatMap(([age, factor]) => {
-      const gain = gains[Number(age)];
-      return Number.isFinite(gain) ? [[age, gain * factor]] : [];
-    })
-  );
-
-/**
- * The 100% rate's shape without the junior correction: the line's smoothed
- * rate to 23 and the squad's decline from 24, per whole age, null where it
- * isn't positive or from the projection age limit on. The correction belongs
- * to the own squad's Pace and projections only; the report's League / Elite
- * group curves take their gaps' shape from this (useCompareWith rateShape).
- */
-export function uncorrectedSeasonGain(age: number): number | null {
-  if (!Number.isFinite(age) || age >= PROJECTION_MAX_AGE) return null;
-  const gain = UNCORRECTED_SEASON_GAINS[Math.floor(age)];
-  return gain !== undefined && gain > 0 ? gain : null;
-}
 
 /**
  * How fast players pace at each age against the reference, relative to 17+.
@@ -177,11 +154,8 @@ export const soccerGrowthConfig: GrowthConfig<SoccerSkills> = {
   bonusCapRatio: soccerPlayerProfile.bonusCapRatio ?? 1,
   daysPerSeason: soccerPlayerProfile.daysPerSeason,
   growthTable: relativeSkillReference,
-  // The junior ages (15, 16) and the squad's slope (24 on) don't overlap.
-  referenceSlopeOverrides: {
-    ...UNCORRECTED_SEASON_GAINS,
-    ...juniorRates(SMOOTHED_SEASON_GAINS, JUNIOR_RATE_FACTORS),
-  },
+  referenceSlopeOverrides: UNCORRECTED_SEASON_GAINS,
+  juniorRateFactors: JUNIOR_RATE_FACTORS,
   agePaceFactors: AGE_PACE_FACTORS,
   pace: {
     windowDays: PACE_WINDOW_DAYS,
@@ -189,7 +163,7 @@ export const soccerGrowthConfig: GrowthConfig<SoccerSkills> = {
     provisionalMinDays: PACE_PROVISIONAL_MIN_DAYS,
   },
   camps: {
-    maxDaysPerSeason: CAMP_MAX_DAYS_PER_SEASON,
+    ...DEFAULT_CAMP_LIMITS,
     dayExtra: CAMP_DAY_EXTRA,
     untilAge: CAMP_UNTIL_AGE,
     lookbackDays: CAMP_LOOKBACK_DAYS,
@@ -206,6 +180,7 @@ export const {
   agePaceFactor,
   historyEntryAge,
   expectedSeasonGain,
+  uncorrectedSeasonGain,
   curveGainBetween,
   adjustedCurveGainBetween,
   measureGrowthPace,
@@ -257,8 +232,8 @@ export const { measureOrPace, projectOr, orProjectionPoints, orExpectedSeasonGai
     line: relativeOrReference,
     slopes: {
       ...OR_SMOOTHED_SEASON_GAINS,
-      ...juniorRates(OR_SMOOTHED_SEASON_GAINS, OR_JUNIOR_RATE_FACTORS),
       ...OR_REFERENCE_SLOPE_FROM_24,
     },
+    juniorRateFactors: OR_JUNIOR_RATE_FACTORS,
     agePaceFactors: OR_AGE_PACE_FACTORS,
   });
