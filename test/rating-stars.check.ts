@@ -53,7 +53,12 @@ check("svg ids are unique per call and clip width follows percentage", () => {
   const id = (x: string) => /id="(ppm-star-[a-z0-9]+-\d+-)silver"/.exec(x)![1];
   if (id(a) === id(b)) throw new Error("ids clash");
   if (!a.includes('<rect width="1250"')) throw new Error("clip width wrong");
-  if (!a.includes("non-scaling-stroke")) throw new Error("stroke scales");
+  if (a.includes('stroke="#')) throw new Error("filled stars must have no outline");
+});
+check("only empty stars get an outline, and it does not scale", () => {
+  const svg = ratingStarsSvg(ratingState(100, s));
+  if (!svg.includes('stroke="#BDBDBD" vector-effect="non-scaling-stroke"'))
+    throw new Error("empty stars need a non-scaling outline");
 });
 check("0% draws no inner row", () => {
   const svg = ratingStarsSvg(ratingState(400, s));

@@ -52,9 +52,12 @@ let instance = 0;
 const LOAD = Math.random().toString(36).slice(2, 7);
 
 const row = (tier: StarTier, gradientPrefix: string, clip?: string): string => {
-  // Only the outer row draws outlines; the clipped inner row is fill-only so the
-  // outline weight does not double or step where the partial fill stops.
-  const stroke = clip ? `stroke="none"` : `stroke="#0A0A0A" vector-effect="non-scaling-stroke"`;
+  // Filled stars have no outline. Empty stars have no fill, so they get a light grey
+  // outline to stay visible; empty is only ever the outer row, never the clipped one.
+  const stroke =
+    tier === "empty" && !clip
+      ? `stroke="#BDBDBD" vector-effect="non-scaling-stroke"`
+      : `stroke="none"`;
   const fill = FILLS[tier] ? `url(#${gradientPrefix}${tier})` : "none";
   const stars = Array.from(
     { length: STARS },
@@ -68,9 +71,9 @@ const row = (tier: StarTier, gradientPrefix: string, clip?: string): string => {
 /**
  * One inline <svg> holding five stars: the outer tier everywhere, the inner tier
  * clipped to `percentage` percent of the row width. Sized by CSS (80x16 by default,
- * 40x8 in the lineup caption); the outline (0.75px, 0.5px in the lineup
- * caption, set in CSS) uses non-scaling-stroke so it keeps the same CSS width at any
- * viewBox scale; the browser draws it at device resolution.
+ * 40x8 in the lineup caption). Only empty stars have an outline (0.75px, 0.5px in
+ * the lineup caption, set in CSS); it uses non-scaling-stroke so it keeps the same CSS
+ * width at any viewBox scale, and the browser draws it at device resolution.
  * Gradient and clip ids are unique per call so several rows can share a page.
  */
 export const ratingStarsSvg = (state: RatingState): string => {
