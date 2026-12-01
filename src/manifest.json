@@ -1,7 +1,7 @@
 {
   "name": "PPM Assistant",
   "description": "Extends PPM with usefull comparisons, skill calculations etc",
-  "version": "4.1.1",
+  "version": "4.1.2",
   "manifest_version": 3,
   "icons": {
     "128": "icon_128.png"
@@ -16,10 +16,6 @@
   "web_accessible_resources": [
     {
       "resources": [
-        "icons/star-diamond.svg",
-        "icons/star-gold.svg",
-        "icons/star-silver.svg",
-        "icons/star-empty.svg",
         "test.html",
         "player-report.html",
         "player-report-loader.js",

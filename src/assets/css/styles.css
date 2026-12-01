@@ -177,36 +177,22 @@
 }
 
 .rating {
-  display: block;
+  display: flex;
+  align-items: center;
   width: 80px;
   height: 29px;
-  background-repeat: repeat-x;
-  background-size: 16px;
-  background-position: left center;
 }
 
-.rating--empty {
-  background-image: url("/icons/star-empty.svg");
-}
-
-.rating--silver {
-  background-image: url("/icons/star-silver.svg");
-}
-
-.rating--gold {
-  background-image: url("/icons/star-gold.svg");
-}
-
-.rating--diamond {
-  background-image: url("/icons/star-diamond.svg");
-}
-
-.rating__inner {
+.rating__stars {
   display: block;
-  height: 29px;
-  background-repeat: repeat-x;
-  background-size: 16px;
-  background-position: left center;
+  flex: none;
+  width: 80px;
+  height: 16px;
+  overflow: hidden;
+}
+
+.rating__stars path {
+  stroke-width: 0.75px;
 }
 
 .lineup_spot_caption {
@@ -242,18 +228,18 @@
 }
 
 .lineup_spot_caption .rating {
-  display: block;
   width: 40px;
   height: 15px;
-  background-size: 8px;
   padding: 0 !important;
 }
 
-.lineup_spot_caption .rating .rating__inner {
-  display: block;
-  height: 15px;
-  background-size: 8px;
-  padding: 0 !important;
+.lineup_spot_caption .rating .rating__stars {
+  width: 40px;
+  height: 8px;
+}
+
+.lineup_spot_caption .rating .rating__stars path {
+  stroke-width: 0.5px;
 }
 
 .player-chart {
