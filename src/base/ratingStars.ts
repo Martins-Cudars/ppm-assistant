@@ -38,6 +38,15 @@ const FILLS: Record<StarTier, [string, string] | null> = {
   diamond: ["#669DF0", "#306BC5"],
 };
 
+// Outline per tier: a shade darker than the gradient's edge, so the silhouette is the
+// same size for every tier without reading as a black border.
+const OUTLINES: Record<StarTier, string> = {
+  empty: "#BDBDBD",
+  silver: "#ABABAB",
+  gold: "#C7962A",
+  diamond: "#3466B8",
+};
+
 const STAR_PATH =
   "M250 24.236L305.177 194.055L305.402 194.746H306.129H484.686L340.23 299.699L339.642 300.127" +
   "L339.867 300.818L395.044 470.636L250.588 365.682L250 365.255L249.412 365.682L104.956 470.636" +
@@ -52,12 +61,10 @@ let instance = 0;
 const LOAD = Math.random().toString(36).slice(2, 7);
 
 const row = (tier: StarTier, gradientPrefix: string, clip?: string): string => {
-  // Filled stars have no outline. Empty stars have no fill, so they get a light grey
-  // outline to stay visible; empty is only ever the outer row, never the clipped one.
-  const stroke =
-    tier === "empty" && !clip
-      ? `stroke="#BDBDBD" vector-effect="non-scaling-stroke"`
-      : `stroke="none"`;
+  // Every star gets a thin outline in a darker shade of its own tier. Without it, the
+  // light outer edge of the silver gradient fades into the grey table rows and silver
+  // stars look smaller than gold ones or than empty (outlined) ones.
+  const stroke = `stroke="${OUTLINES[tier]}" vector-effect="non-scaling-stroke"`;
   const fill = FILLS[tier] ? `url(#${gradientPrefix}${tier})` : "none";
   const stars = Array.from(
     { length: STARS },
@@ -71,7 +78,7 @@ const row = (tier: StarTier, gradientPrefix: string, clip?: string): string => {
 /**
  * One inline <svg> holding five stars: the outer tier everywhere, the inner tier
  * clipped to `percentage` percent of the row width. Sized by CSS (80x16 by default,
- * 40x8 in the lineup caption). Only empty stars have an outline (0.75px, 0.5px in
+ * 40x8 in the lineup caption). Each star has a tier-coloured outline (0.75px, 0.5px in
  * the lineup caption, set in CSS); it uses non-scaling-stroke so it keeps the same CSS
  * width at any viewBox scale, and the browser draws it at device resolution.
  * Gradient and clip ids are unique per call so several rows can share a page.

@@ -53,7 +53,8 @@ check("svg ids are unique per call and clip width follows percentage", () => {
   const id = (x: string) => /id="(ppm-star-[a-z0-9]+-\d+-)silver"/.exec(x)![1];
   if (id(a) === id(b)) throw new Error("ids clash");
   if (!a.includes('<rect width="1250"')) throw new Error("clip width wrong");
-  if (a.includes('stroke="#')) throw new Error("filled stars must have no outline");
+  if (!a.includes('stroke="#ABABAB"') || !a.includes('stroke="#C7962A"'))
+    throw new Error("each tier needs its own outline colour");
 });
 check("only empty stars get an outline, and it does not scale", () => {
   const svg = ratingStarsSvg(ratingState(100, s));
