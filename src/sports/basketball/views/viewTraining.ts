@@ -23,6 +23,7 @@ const viewTraining = () => {
   playerRows.forEach((playerRow, index) => {
     const rowClass = index % 2 === 0 ? "tr1" : "tr0";
     const player = parseBasketballPlayerFromTrainingRow(playerRow, seasonDay);
+    if (!player) return;
     player.calculatePositions();
     player.calculatePositionTrainingQualities();
     const bestPotential = player.getCurrentPositionTrainingQuality();
