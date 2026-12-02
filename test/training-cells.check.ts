@@ -3,7 +3,7 @@
  * basketball training rows share) - see test/README.md.
  */
 
-import { readTrainingSkill } from "@/base/trainingCells";
+import { readCellQuality, readTrainingSkill } from "@/base/trainingCells";
 
 let failures = 0;
 
@@ -45,6 +45,15 @@ check("without a .kva span it stops at the <br>, never reading the whole cell", 
   eq(readTrainingSkill(cell("104<br>77<div>50</div>")), 104, "br");
   eq(readTrainingSkill(cell("104 77 50")), 0, "no markers");
   eq(readTrainingSkill(undefined), 0, "no cell");
+});
+
+check("readCellQuality reads the .kva number, through tags and whitespace, null without one", () => {
+  eq(readCellQuality(cell(`104<span class="kva">88</span>`)), 88, "plain");
+  eq(readCellQuality(cell(`104<span class="kva"><b>88</b></span>`)), 88, "tag inside");
+  eq(readCellQuality(cell(`104<span class="kva"> 88 </span>`)), 88, "spaces");
+  eq(readCellQuality(cell(`104<span class="kva" id="q">88</span>`)), 88, "attrs");
+  eq(readCellQuality(cell(`197`)), null, "no kva");
+  eq(readCellQuality(cell(`104<span class="kva"></span>77`)), null, "empty kva does not read what follows");
 });
 
 console.log(failures === 0 ? "ALL PASS" : `${failures} FAILED`);

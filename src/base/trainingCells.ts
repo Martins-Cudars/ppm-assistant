@@ -41,8 +41,9 @@ export function readCellQuality(cell: { innerHTML: string } | undefined): number
   const html = cell?.innerHTML ?? "";
   const open = html.match(KVA_SPAN);
   if (!open || open.index === undefined) return null;
-  const parsed = parseInt(
-    html.slice(open.index + open[0].length).replace(/^\s+/, "")
-  );
+  const rest = html.slice(open.index + open[0].length);
+  const close = rest.search(/<\/span>/i);
+  const inner = close === -1 ? rest : rest.slice(0, close);
+  const parsed = parseInt(inner.replace(/<[^>]*>/g, "").trim());
   return Number.isNaN(parsed) ? null : parsed;
 }

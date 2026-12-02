@@ -29,7 +29,8 @@ const viewMarket = () => {
 
   const table = document.getElementById("table-1");
   if (!table) {
-    return new Error("Table with id 'table-1' not found");
+    console.error("Table with id 'table-1' not found");
+    return;
   }
 
   const spec = (columns: HockeyMarketColumns, idPrefix: string): MarketSpec => ({

@@ -1,5 +1,5 @@
 import { renderTableCell } from "@/base/render";
-import { marketRowShapeMatches } from "@/base/marketCells";
+import { marketRowShapeMatches, rowGridWidth } from "@/base/marketCells";
 
 /**
  * What a sport's market view adds to a table, shared by the main market table
@@ -50,12 +50,20 @@ const appendHeaderCells = (row: Element, labels: string[]) => {
 };
 
 /**
- * Append the sport's cells to a table's header and footer rows. Skipped for a
- * row that has no cells (nothing to align with).
+ * Append the sport's cells to a table's header and footer rows, but only to
+ * rows that are as wide as the body (`columns`, colspans counted). A narrower
+ * or wider row (a pager, a legend, a grouping row) has its last cell widened
+ * instead so it still spans the table.
  */
-const addHeaderCells = (table: Element, labels: string[]) => {
+const addHeaderCells = (table: Element, labels: string[], columns: number) => {
   table.querySelectorAll("thead tr, tfoot tr").forEach((row) => {
-    if (row.children.length > 0) appendHeaderCells(row, labels);
+    if (row.children.length === 0) return;
+    if (rowGridWidth(Array.from(row.children) as HTMLTableCellElement[]) === columns) {
+      appendHeaderCells(row, labels);
+    } else {
+      const last = row.lastElementChild as HTMLTableCellElement;
+      last.colSpan = (last.colSpan || 1) + labels.length;
+    }
   });
 };
 
@@ -65,7 +73,7 @@ const addHeaderCells = (table: Element, labels: string[]) => {
  */
 export const enhanceMarketTable = (table: Element, spec: MarketSpec) => {
   const rows = Array.from(table.querySelector("tbody")?.querySelectorAll("tr") ?? []);
-  addHeaderCells(table, spec.labels);
+  addHeaderCells(table, spec.labels, spec.cells);
 
   rows.forEach((row, index) => {
     let cells: HTMLTableCellElement[] | null = null;
@@ -102,8 +110,10 @@ export const enhanceMarketAdverts = (spec: MarketSpec) => {
       const tables = Array.from(box.querySelectorAll("table"));
       const enhanced = tables.filter((table) => enhanceAdvertTable(table, spec));
       if (enhanced.length === 0) return;
-      tables
-        .filter((table) => !enhanced.includes(table) && !table.querySelector("thead"))
+      // Only the box's own other tables (not the player table, not nested ones).
+      Array.from(box.children)
+        .filter((el): el is HTMLTableElement => el.tagName === "TABLE" && !enhanced.includes(el as HTMLTableElement))
+        .filter((table) => !table.querySelector(":scope > thead"))
         .forEach((table) => widenFooterTable(table, spec.labels.length));
     });
   } catch (error) {
@@ -127,7 +137,7 @@ const enhanceAdvertTable = (table: Element, spec: MarketSpec): boolean => {
       built.push(cells);
     }
 
-    addHeaderCells(table, spec.labels);
+    addHeaderCells(table, spec.labels, spec.cells + 1);
     rows.forEach((row, index) => built[index].forEach((cell) => row.appendChild(cell)));
     return true;
   } catch (error) {
@@ -138,7 +148,7 @@ const enhanceAdvertTable = (table: Element, spec: MarketSpec): boolean => {
 
 /** Keep the footer table spanning: its last cell takes the added columns. */
 const widenFooterTable = (table: Element, added: number) => {
-  table.querySelectorAll("tr").forEach((row) => {
+  table.querySelectorAll(":scope > tbody > tr, :scope > tr").forEach((row) => {
     const last = row.lastElementChild as HTMLTableCellElement | null;
     if (last) last.colSpan = (last.colSpan || 1) + added;
   });
@@ -153,7 +163,7 @@ export const appendedCellClasses = (
   rowClass: string,
   count: number
 ): string[] => {
-  let tone = toneOf(row.querySelector("td:last-child"));
+  let tone = toneOf(row.lastElementChild);
   return Array.from({ length: count }, () => {
     tone = tone === 1 ? 2 : 1;
     return `${rowClass}td${tone}`;
