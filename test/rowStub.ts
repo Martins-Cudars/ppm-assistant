@@ -7,9 +7,10 @@ const attr = (tag: string, name: string) =>
   tag.match(new RegExp(`${name}="([^"]*)"`))?.[1] ?? "";
 
 export const stubRow = (rowHtml: string): HTMLTableRowElement => {
-  const cells = [...rowHtml.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((m) => {
-    const inner = m[1];
+  const cells = [...rowHtml.matchAll(/<td([^>]*)>([\s\S]*?)<\/td>/g)].map((m) => {
+    const inner = m[2];
     return {
+      colSpan: Number(attr(m[1], "colspan")) || 1,
       innerHTML: inner,
       textContent: inner.replace(/<[^>]*>/g, "").replace(/&nbsp;/g, "\u00a0"),
       querySelector: (sel: string) => {
@@ -33,7 +34,7 @@ export const stubRow = (rowHtml: string): HTMLTableRowElement => {
       },
     };
   });
-  const kva = [...rowHtml.matchAll(/<span class="kva">([^<]*)<\/span>/g)].map(
+  const kva = [...rowHtml.matchAll(/<span class="kva"[^>]*>([^<]*)<\/span>/g)].map(
     (m) => ({ textContent: m[1] })
   );
   return {

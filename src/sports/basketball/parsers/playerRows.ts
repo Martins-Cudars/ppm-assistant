@@ -4,7 +4,12 @@ import {
   BasketballSkills,
   BasketballTrainingQualities,
 } from "@/sports/basketball/classes/BasketballPlayer";
-import { readTrainingSkill } from "@/base/trainingCells";
+import { readCellQuality, readTrainingSkill } from "@/base/trainingCells";
+import {
+  readCareerLongevity,
+  readCellNumber,
+  readPlayerLink,
+} from "@/base/marketCells";
 
 type BasketballPlayerWithId = {
   id: string;
@@ -63,14 +68,6 @@ function createPlayer(
   );
 }
 
-function extractTextSkill(cell: HTMLTableCellElement): number {
-  return parseNumber(
-    Array.from(cell.childNodes).reduce((text, node) => {
-      return text + (node.nodeType === 3 ? node.textContent ?? "" : "");
-    }, "")
-  );
-}
-
 export function parseBasketballPlayerFromListRow(
   playerRow: HTMLTableRowElement,
   seasonDay: number
@@ -112,49 +109,80 @@ export function parseBasketballPlayerFromListRow(
   );
 }
 
+/**
+ * Cell (td) positions in a basketball market row, audited against the real
+ * page: Name, Age, IzS (scouted icon), VidV (average), KI, the seven skills
+ * (Met Blk Piesp Teh Atr Agr Lec, in that order) each as bare text plus a .kva
+ * quality, Pie (experience), KR (overall rating), Aug (height).
+ */
+export const BASKETBALL_MARKET_COLUMNS = {
+  name: 0,
+  age: 1,
+  careerLongevity: 4,
+  skills: {
+    shooting: 5,
+    blocking: 6,
+    passing: 7,
+    technical: 8,
+    speed: 9,
+    aggression: 10,
+    jumping: 11,
+  } as Record<keyof BasketballSkills, number>,
+  experience: 12,
+  overallRating: 13,
+  height: 14,
+  cells: 15,
+};
+
+export type BasketballMarketColumns = typeof BASKETBALL_MARKET_COLUMNS;
+
+/**
+ * The advert box's row, UNVERIFIED for basketball (captured for hockey only):
+ * assumed to have a colspan=2 name cell under a header-only star column like
+ * hockey's, so the td positions are the main table's.
+ */
+export const BASKETBALL_ADVERT_COLUMNS: BasketballMarketColumns = {
+  ...BASKETBALL_MARKET_COLUMNS,
+};
+
+/**
+ * One market (or advert) row as a player, or null when the row isn't a player
+ * row of this layout (wrong cell count, a skill without its quality). The id is
+ * the number in the name link's data=, not the whole address.
+ */
 export function parseBasketballPlayerFromMarketRow(
   playerRow: HTMLTableRowElement,
-  seasonDay: number
-): BasketballPlayer {
-  const playerColumns = playerRow.querySelectorAll("td");
-  const playerQualities = playerRow.querySelectorAll(".kva");
+  seasonDay: number,
+  columns: BasketballMarketColumns = BASKETBALL_MARKET_COLUMNS,
+  fallbackId = "unknown"
+): BasketballPlayer | null {
+  const cells = playerRow.querySelectorAll("td");
+  if (cells.length !== columns.cells) return null;
 
-  const skills: BasketballSkills = {
-    shooting: extractTextSkill(playerColumns[5] as HTMLTableCellElement),
-    blocking: extractTextSkill(playerColumns[6] as HTMLTableCellElement),
-    passing: extractTextSkill(playerColumns[7] as HTMLTableCellElement),
-    technical: extractTextSkill(playerColumns[8] as HTMLTableCellElement),
-    speed: extractTextSkill(playerColumns[9] as HTMLTableCellElement),
-    aggression: extractTextSkill(playerColumns[10] as HTMLTableCellElement),
-    jumping: extractTextSkill(playerColumns[11] as HTMLTableCellElement),
-  };
+  const link = readPlayerLink(cells[columns.name]);
 
-  const qualities: BasketballTrainingQualities = {
-    shooting: parseNumber(playerQualities[0]?.textContent),
-    blocking: parseNumber(playerQualities[1]?.textContent),
-    passing: parseNumber(playerQualities[2]?.textContent),
-    technical: parseNumber(playerQualities[3]?.textContent),
-    speed: parseNumber(playerQualities[4]?.textContent),
-    aggression: parseNumber(playerQualities[5]?.textContent),
-    jumping: parseNumber(playerQualities[6]?.textContent),
-  };
+  const skills = {} as BasketballSkills;
+  const qualities = {} as BasketballTrainingQualities;
+  for (const [key, index] of Object.entries(columns.skills)) {
+    const quality = readCellQuality(cells[index]);
+    if (quality === null) return null;
+    skills[key as keyof BasketballSkills] = readTrainingSkill(cells[index]);
+    qualities[key as keyof BasketballTrainingQualities] = quality;
+  }
 
   return createPlayer(
     seasonDay,
     {
-      id:
-        playerColumns[0]?.querySelectorAll("a")[1]?.getAttribute("href") ?? "unknown",
-      name: playerColumns[0]?.querySelectorAll("a")[1]?.textContent?.trim() ?? "Unknown",
-      age: parseNumber(playerColumns[1]?.textContent),
-      careerLongitivity: parseNumber(
-        Array.from(playerColumns[4]?.querySelector("span")?.textContent ?? "0")[0]
-      ) as BasketballPlayerInfo["careerLongitivity"],
-      overallRating: parseNumber(playerColumns[13]?.textContent),
-      height: parseNumber(playerColumns[14]?.textContent),
+      id: link?.id ?? fallbackId,
+      name: link?.name ?? "Unknown",
+      age: readCellNumber(cells[columns.age]),
+      careerLongitivity: readCareerLongevity(cells[columns.careerLongevity]),
+      overallRating: readCellNumber(cells[columns.overallRating]),
+      height: readCellNumber(cells[columns.height]),
       averageTrainingRatio: 0,
     },
     skills,
-    parseNumber(playerColumns[12]?.textContent),
+    readCellNumber(cells[columns.experience]),
     qualities
   );
 }

@@ -31,3 +31,18 @@ export function readQuality(el: { textContent: string | null } | undefined): num
   const parsed = parseInt(el?.textContent ?? "");
   return Number.isNaN(parsed) ? 0 : parsed;
 }
+
+/**
+ * The training quality in one skill cell: the number inside its .kva span, or
+ * null when the cell has none (the advert box has none on Pie / KR / VP, and a
+ * layout change must not read as quality 0).
+ */
+export function readCellQuality(cell: { innerHTML: string } | undefined): number | null {
+  const html = cell?.innerHTML ?? "";
+  const open = html.match(KVA_SPAN);
+  if (!open || open.index === undefined) return null;
+  const parsed = parseInt(
+    html.slice(open.index + open[0].length).replace(/^\s+/, "")
+  );
+  return Number.isNaN(parsed) ? null : parsed;
+}
